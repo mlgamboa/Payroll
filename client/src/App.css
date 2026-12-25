@@ -1,0 +1,88 @@
+#root {
+  min-height: 100vh;
+}
+
+.page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px;
+}
+
+.welcome-card {
+  width: min(100%, 560px);
+  padding: 48px;
+  border: 1px solid #e5eaf1;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 20px 60px rgb(31 48 76 / 8%);
+}
+
+.brand-mark {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 36px;
+  place-items: center;
+  border-radius: 13px;
+  background: #2857d9;
+  color: #fff;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.eyebrow {
+  margin: 0 0 12px;
+  color: #536b9b;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(30px, 6vw, 42px);
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+}
+
+.intro {
+  max-width: 390px;
+  margin: 16px 0 30px;
+  color: #68748a;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.service-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  border: 1px solid #e8ecf2;
+  border-radius: 999px;
+  color: #465269;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e4a52b;
+}
+
+.status-online {
+  background: #27a36a;
+}
+
+.status-offline {
+  background: #d84c4c;
+}
+
+@media (max-width: 520px) {
+  .welcome-card {
+    padding: 32px 24px;
+  }
+}
