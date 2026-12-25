@@ -1,57 +1,53 @@
 import { useEffect, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Layout } from "./components/layout.component";
+import { AttendancePage } from "./pages/attendance.page";
+import { DashboardPage } from "./pages/dashboard.page";
+import { EmployeesPage } from "./pages/employees.page";
+import { HolidaysPage } from "./pages/holidays.page";
+import { LoginPage } from "./pages/login.page";
+import { PayPeriodPage } from "./pages/pay-period.page";
+import { PayrollPage } from "./pages/payroll.page";
+import { SettingsPage } from "./pages/settings.page";
+import { api, unauthorizedEvent, type User } from "./services/api.service";
 import "./App.css";
 
-type ApiStatus = "checking" | "online" | "offline";
-
-function App() {
-  const [apiStatus, setApiStatus] = useState<ApiStatus>("checking");
+export default function App() {
+  const [user, setUser] = useState<User | null>();
 
   useEffect(() => {
-    const controller = new AbortController();
-
-    fetch("/api/health", { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`API returned ${response.status}`);
-        }
-        setApiStatus("online");
-      })
-      .catch((error: unknown) => {
-        if (error instanceof Error && error.name === "AbortError") {
-          return;
-        }
-        setApiStatus("offline");
-      });
-
-    return () => controller.abort();
+    const signedOut = () => setUser(null);
+    window.addEventListener(unauthorizedEvent, signedOut);
+    api<{ user: User }>("/me").then((data) => setUser(data.user)).catch(signedOut);
+    return () => window.removeEventListener(unauthorizedEvent, signedOut);
   }, []);
 
+  async function signOut() {
+    try {
+      await api("/logout", "POST");
+      setUser(null);
+    } catch (error) {
+      window.alert((error as Error).message);
+    }
+  }
+
+  if (user === undefined) return <p className="login">Loading…</p>;
+  if (!user) return <LoginPage onSignIn={setUser} />;
+
   return (
-    <main className="page">
-      <section className="welcome-card" aria-labelledby="welcome-title">
-        <div className="brand-mark" aria-hidden="true">
-          P
-        </div>
-        <p className="eyebrow">PAYROLL WORKSPACE</p>
-        <h1 id="welcome-title">Your payroll starts here.</h1>
-        <p className="intro">
-          The workspace is ready. Build your payroll tools from this starting
-          point.
-        </p>
-        <div className="service-status" role="status">
-          <span className={`status-dot status-${apiStatus}`} />
-          <span>
-            API{" "}
-            {apiStatus === "checking"
-              ? "connecting"
-              : apiStatus === "online"
-                ? "connected"
-                : "unavailable"}
-          </span>
-        </div>
-      </section>
-    </main>
+    <BrowserRouter>
+      <Routes>
+        <Route element={<Layout user={user} onSignOut={signOut} />}>
+          <Route index element={<DashboardPage />} />
+          <Route path="employees" element={<EmployeesPage />} />
+          <Route path="attendance" element={<AttendancePage />} />
+          <Route path="payroll" element={<PayrollPage />} />
+          <Route path="payroll/:id" element={<PayPeriodPage />} />
+          <Route path="holidays" element={<HolidaysPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
   );
 }
-
-export default App;
