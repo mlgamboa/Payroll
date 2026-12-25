@@ -1,5 +1,29 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../services/api.service";
+import { Search, X } from "lucide-react";
+import { useRef } from "react";
+
+export function SearchBox({ value, onChange, label }: {
+  value: string; onChange: (value: string) => void; label: string;
+}) {
+  return (
+    <label className="search">
+      <Search size={17} />
+      <input type="search" aria-label={label} placeholder={label} value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+export function Editor({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} aria-labelledby="editor-title" onClose={onClose}>
+      <button className="secondary close" aria-label="Close" onClick={() => ref.current?.close()}><X size={18} /></button>
+      {children}
+    </dialog>
+  );
+}
 
 export const peso = (value: number | string) =>
   new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(Number(value));
@@ -64,18 +88,21 @@ export function ActionForm({ onSubmit, submitLabel, children }: {
   children: ReactNode;
 }) {
   const { error, busy, run } = useAction();
+  const [saved, setSaved] = useState(false);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const values = Object.fromEntries(new FormData(form)) as Record<string, string>;
-    void run(() => onSubmit(values, form));
+    setSaved(false);
+    void run(() => onSubmit(values, form)).then(setSaved);
   }
 
   return (
-    <form className="form" onSubmit={submit}>
+    <form className="form" onSubmit={submit} onChange={() => setSaved(false)} aria-busy={busy}>
       {children}
-      <button type="submit" disabled={busy}>{submitLabel}</button>
+      <button type="submit" disabled={busy}>{busy ? "Please wait…" : submitLabel}</button>
+      {saved && <span className="success" role="status">Saved</span>}
       <ErrorMessage>{error}</ErrorMessage>
     </form>
   );

@@ -44,7 +44,7 @@ export function PayPeriodPage() {
     return employee ? `${employee.firstName} ${employee.lastName}` : "";
   };
 
-  if (!data) return <ErrorMessage>{detail.error}</ErrorMessage>;
+  if (!data) return detail.error ? <ErrorMessage>{detail.error}</ErrorMessage> : <p role="status">Loading payroll…</p>;
   const draft = data.period.status === "draft";
   const chosen = Number(employeeId || employees.data?.[0]?.id);
 
@@ -55,7 +55,11 @@ export function PayPeriodPage() {
         <p className="hint">
           {draft ? "Draft: figures update as attendance and items change." : "Finalized: these figures are locked."}
         </p>
-        <ErrorMessage>{detail.error || action.error}</ErrorMessage>
+        <ErrorMessage>{detail.error || action.error || employees.error || advances.error}</ErrorMessage>
+        <div className="heading">
+          <strong className="total">{peso(data.total)}</strong>
+          <span>{data.slips.length} payslips · <span className={`badge ${data.period.status}`}>{data.period.status}</span></span>
+        </div>
         <div className="actions">
           {draft ? (
             <button

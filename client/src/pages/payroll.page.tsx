@@ -49,7 +49,7 @@ export function PayrollPage() {
               <tr key={item.id}>
                 <td>{item.startDate} to {item.endDate}</td>
                 <td>{item.payDate ?? "—"}</td>
-                <td>{item.status}</td>
+                <td><span className={`badge ${item.status}`}>{item.status}</span></td>
                 <td><Link to={`/payroll/${item.id}`}>Open</Link></td>
               </tr>
             ))}

@@ -1,17 +1,23 @@
 import { useEffect, useState } from "react";
-import { ErrorMessage, Field, todayDate, useAction, useLoad } from "../components/ui.component";
+import { ErrorMessage, Field, SearchBox, todayDate, useAction, useLoad } from "../components/ui.component";
 import { api, type AttendanceRow } from "../services/api.service";
 
 export function AttendancePage() {
   const [date, setDate] = useState(todayDate);
+  return <Day key={date} date={date} setDate={setDate} />;
+}
+
+function Day({ date, setDate }: { date: string; setDate: (value: string) => void }) {
+  const [query, setQuery] = useState("");
   const [shift, setShift] = useState({ start: "09:00", end: "18:00" });
   const [rows, setRows] = useState<AttendanceRow[]>([]);
   const [saved, setSaved] = useState(false);
   const { data, error, reload } = useLoad<AttendanceRow[]>(`/attendance?date=${date}`);
   const action = useAction();
+  const visible = rows.filter((row) => row.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const dirty = rows !== data && !!rows.length && !saved;
 
   useEffect(() => setRows(data ?? []), [data]);
-  useEffect(() => setSaved(false), [date]);
 
   function change(employeeId: number, changes: Partial<AttendanceRow>) {
     setSaved(false);
@@ -38,8 +44,11 @@ export function AttendancePage() {
   return (
     <>
       <h1>Attendance</h1>
+      <fieldset disabled={action.busy}>
       <section className="card toolbar">
-        <Field label="Date"><input type="date" value={date} onChange={(event) => event.target.value && setDate(event.target.value)} /></Field>
+        <Field label="Date"><input type="date" value={date} onChange={(event) => {
+          if (event.target.value && (!dirty || window.confirm("Discard unsaved attendance changes?"))) setDate(event.target.value);
+        }} /></Field>
         <Field label="Default shift start">
           <input type="time" value={shift.start} onChange={(event) => setShift({ ...shift, start: event.target.value })} />
         </Field>
@@ -49,6 +58,7 @@ export function AttendancePage() {
         <button
           type="button"
           className="secondary"
+          disabled={!!query.trim() || !rows.some((row) => row.status === "none")}
           onClick={() => {
             setSaved(false);
             setRows(rows.map((row) => (row.status === "none" ? { ...row, status: "present" } : row)));
@@ -58,8 +68,13 @@ export function AttendancePage() {
         </button>
       </section>
       <p className="hint">Leave time in blank when the employee was on time. Leave late blank to calculate it.</p>
+      <div className="toolbar">
+        <SearchBox label="Find employee" value={query} onChange={setQuery} />
+        <span>{rows.filter((row) => row.status !== "none").length} of {rows.length} recorded</span>
+        {query.trim() && <button className="secondary" onClick={() => setQuery("")}>Show all</button>}
+      </div>
       <ErrorMessage>{error || action.error}</ErrorMessage>
-      <section className="card table-wrap">
+      <section className="card table-wrap attendance">
         <table>
           <thead>
             <tr>
@@ -68,7 +83,7 @@ export function AttendancePage() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
+            {visible.map((row) => {
               const update = (changes: Partial<AttendanceRow>) => change(row.employeeId, changes);
               const off = row.status === "none" || row.status === "absent";
               const time = (key: "shiftStart" | "shiftEnd" | "timeIn" | "timeOut", fallback = "") => (
@@ -126,11 +141,16 @@ export function AttendancePage() {
               );
             })}
             {data?.length === 0 && <tr><td colSpan={9}>Add employees first.</td></tr>}
+            {!!rows.length && !visible.length && <tr><td colSpan={9}>No matching employees.</td></tr>}
           </tbody>
         </table>
       </section>
-      <button type="button" disabled={action.busy || !rows.length} onClick={save}>Save attendance</button>
+      </fieldset>
+      <div className="save-bar">
+      <button type="button" disabled={action.busy || !rows.length} onClick={save}>{action.busy ? "Saving…" : "Save attendance"}</button>
+      {dirty && <span>Unsaved changes</span>}
       {saved && <span className="success" role="status"> Saved</span>}
+      </div>
     </>
   );
 }

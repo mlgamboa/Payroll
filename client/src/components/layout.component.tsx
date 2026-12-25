@@ -1,25 +1,32 @@
 import { NavLink, Outlet } from "react-router-dom";
+import { CalendarDays, Clock3, LayoutDashboard, LogOut, Settings, Users, Wallet } from "lucide-react";
 import type { User } from "../services/api.service";
 
 const links = [
-  ["/", "Dashboard"],
-  ["/employees", "Employees"],
-  ["/attendance", "Attendance"],
-  ["/payroll", "Payroll"],
-  ["/holidays", "Holidays"],
-  ["/settings", "Settings"],
-];
+  ["/", "Dashboard", LayoutDashboard],
+  ["/employees", "Employees", Users],
+  ["/attendance", "Attendance", Clock3],
+  ["/payroll", "Payroll", Wallet],
+  ["/holidays", "Holidays", CalendarDays],
+  ["/settings", "Settings", Settings],
+] as const;
+
+export function Brand() {
+  return <strong className="brand"><Wallet aria-hidden="true" />AC Payroll</strong>;
+}
 
 export function Layout({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   return (
     <>
       <header className="topbar">
-        <strong>Payroll</strong>
+        <Brand />
         <nav>
-          {links.map(([path, label]) => <NavLink key={path} to={path} end={path === "/"}>{label}</NavLink>)}
+          {links.map(([path, label, Icon]) => (
+            <NavLink key={path} to={path} end={path === "/"}><Icon size={17} aria-hidden="true" />{label}</NavLink>
+          ))}
         </nav>
-        <span>{user.firstName} {user.lastName}</span>
-        <button type="button" className="secondary" onClick={onSignOut}>Sign out</button>
+        <span className="account">{user.firstName} {user.lastName}</span>
+        <button type="button" className="secondary" onClick={onSignOut}><LogOut size={16} />Sign out</button>
       </header>
       <main className="content">
         <Outlet />

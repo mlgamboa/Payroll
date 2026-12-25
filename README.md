@@ -47,9 +47,11 @@ PostgreSQL is exposed on `localhost:5432` by default.
 
 ## Running a payroll
 
-1. Add employees with their department and daily rate.
+1. In Employees, select Add employee to enter a department and daily rate.
+   Search by name or number and filter by department to edit existing records.
 2. Add any holidays for the period.
-3. Record attendance per date (shift, time in, overtime).
+3. Record attendance per date (shift, time in, overtime). Search narrows the
+   view only. Save attendance saves the whole day, including hidden rows.
 4. Create a cutoff (11th–25th, or 26th–10th) and add allowances, deductions,
    and cash advance repayments.
 5. Review the figures, finalize, then print payslips or download the GCash CSV.

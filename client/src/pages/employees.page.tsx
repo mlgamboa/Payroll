@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ActionForm, ErrorMessage, Field, peso, todayDate, useLoad } from "../components/ui.component";
+import { Plus } from "lucide-react";
+import { ActionForm, Editor, ErrorMessage, Field, peso, SearchBox, todayDate, useLoad } from "../components/ui.component";
 import { api, type Department, type Employee, type SalaryGrade } from "../services/api.service";
 
 function RateFields({ grades }: { grades: SalaryGrade[] }) {
@@ -33,7 +34,13 @@ export function EmployeesPage() {
   const employees = useLoad<Employee[]>("/employees");
   const departments = useLoad<Department[]>("/departments");
   const grades = useLoad<SalaryGrade[]>("/salary-grades");
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | "new" | null>(null);
+  const [query, setQuery] = useState("");
+  const [department, setDepartment] = useState("");
+  const matches = employees.data?.filter((item) =>
+    (!department || String(item.departmentId) === department) &&
+    `${item.firstName} ${item.lastName} ${item.employeeNo}`.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   const selected = employees.data?.find((item) => item.id === selectedId);
 
   async function save(values: Record<string, string>, form: HTMLFormElement) {
@@ -58,7 +65,18 @@ export function EmployeesPage() {
 
   return (
     <>
-      <h1>Employees</h1>
+      <div className="heading">
+        <h1>Employees</h1>
+        <button onClick={() => setSelectedId("new")}><Plus size={17} /> Add employee</button>
+      </div>
+      <div className="toolbar">
+        <SearchBox label="Search by name or number" value={query} onChange={setQuery} />
+        <select aria-label="Filter department" value={department} onChange={(e) => setDepartment(e.target.value)}>
+          <option value="">All departments</option>
+          {departments.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+        <span role="status">{matches?.length ?? "—"} of {employees.data?.length ?? "—"}</span>
+      </div>
       <ErrorMessage>{employees.error || departments.error || grades.error}</ErrorMessage>
       <section className="card table-wrap">
         <table>
@@ -66,24 +84,26 @@ export function EmployeesPage() {
             <tr><th>No.</th><th>Name</th><th>Department</th><th>Daily rate</th><th>GCash</th><th>Status</th><th /></tr>
           </thead>
           <tbody>
-            {employees.data?.map((item) => (
+            {matches?.map((item) => (
               <tr key={item.id}>
                 <td>{item.employeeNo}</td>
                 <td>{item.lastName}, {item.firstName}</td>
                 <td>{item.department.name}</td>
                 <td>{item.currentRate === null ? "—" : peso(item.currentRate)}</td>
                 <td>{item.gcashNumber ?? "—"}</td>
-                <td>{item.status}</td>
+                <td><span className={`badge ${item.status}`}>{item.status}</span></td>
                 <td><button type="button" className="secondary" onClick={() => setSelectedId(item.id)}>Edit</button></td>
               </tr>
             ))}
             {employees.data?.length === 0 && <tr><td colSpan={7}>No employees yet.</td></tr>}
+            {!!employees.data?.length && !matches?.length && <tr><td colSpan={7}>No matches. Try another name or department.</td></tr>}
           </tbody>
         </table>
       </section>
 
-      <section className="card" key={selected?.id ?? "new"}>
-        <h2>{selected ? `Edit ${selected.firstName} ${selected.lastName}` : "Add employee"}</h2>
+      {selectedId !== null && <Editor onClose={() => setSelectedId(null)}>
+      <section>
+        <h2 id="editor-title">{selected ? `Edit ${selected.firstName} ${selected.lastName}` : "Add employee"}</h2>
         {departments.data && grades.data && (
           <ActionForm onSubmit={save} submitLabel={selected ? "Save changes" : "Add employee"}>
             <Field label="Employee no."><input name="employeeNo" defaultValue={selected?.employeeNo} maxLength={20} required /></Field>
@@ -108,11 +128,10 @@ export function EmployeesPage() {
             {!selected && <RateFields grades={grades.data} />}
           </ActionForm>
         )}
-        {selected && <button type="button" className="secondary" onClick={() => setSelectedId(null)}>Close</button>}
       </section>
 
       {selected && grades.data && (
-        <section className="card" key={`rate-${selected.id}`}>
+        <section key={`rate-${selected.id}`}>
           <h2>Daily rate history</h2>
           <ul>
             {selected.rates.map((rate) => <li key={rate.id}>{peso(rate.dailyRate)} from {rate.effectiveFrom}</li>)}
@@ -128,6 +147,7 @@ export function EmployeesPage() {
           </ActionForm>
         </section>
       )}
+      </Editor>}
     </>
   );
 }
