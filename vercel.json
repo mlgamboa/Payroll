@@ -1,0 +1,7 @@
+{
+  "regions": ["sin1"],
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/payroll" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
