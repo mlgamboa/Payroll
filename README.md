@@ -100,27 +100,34 @@ Check plan eligibility before using Vercel Hobby for company payroll.
 
 ### First deployment
 
-1. Install Terraform >= 1.11 and < 2.0 and authorize the Vercel GitHub app for
-   `mlgamboa/Payroll`. Use a trusted checkout of the deployment code.
-2. In `terraform/`, copy `terraform.tfvars.example` to `terraform.tfvars`
-   and enter your Vercel team ID. Inject `VERCEL_API_TOKEN` and
-   `TF_VAR_payroll_database_url` (the existing production branch's **pooled**
-   Neon URL) from your secret manager for both plan and apply. Keep secrets
-   out of tfvars. The URL is ephemeral and the Vercel input is write-only.
-3. **Review the plan before applying.** If previous state tracks
-   `neon_project.payroll`, stop and detach it from Terraform management
-   before applying. Do not approve a plan that destroys the Neon project.
-   Use an encrypted, access-controlled backend for shared deployments.
-   The default local backend writes plaintext state; use only on private
-   encrypted storage. Never share state, saved plans or debug logs.
+1. Authorize the Vercel GitHub app for `mlgamboa/Payroll`. In HCP Terraform,
+   create a CLI-driven workspace named `payroll-production` and set
+   **Execution Mode to Local**. GitHub runs Terraform; HCP stores and locks
+   state. Use a token with workspace state read/write and lock permissions.
+   If you already have local state, back it up and migrate it from the original
+   working directory with `terraform init -migrate-state -backend-config="organization=YOUR_ORG"`
+   after authenticating to HCP. Verify the migrated resources before proceeding.
+   Import any existing unmanaged Vercel project rather than provisioning it twice.
+2. In GitHub **Settings > Environments**, create `production`, restrict deployment
+   to the `main` branch (not tags), and configure these environment values:
 
-   ```sh
-   umask 077
-   terraform init
-   terraform validate
-   terraform plan
-   terraform apply
-   ```
+   | Kind | Name | Value |
+   | --- | --- | --- |
+   | Secret | `TF_API_TOKEN` | HCP Terraform token |
+   | Secret | `VERCEL_API_TOKEN` | Vercel token scoped to the target team |
+   | Secret | `PAYROLL_DATABASE_URL` | Existing production Neon branch's pooled URL |
+   | Variable | `TF_CLOUD_ORGANIZATION` | HCP organization name |
+   | Variable | `VERCEL_TEAM_ID` | Target Vercel team ID |
+   | Variable | `CREDENTIAL_VERSION` | Start at `1` or the current deployed version |
+
+3. Once merged, open **Actions > [Terraform Production](./.github/workflows/terraform.yml)
+   > Run workflow** on `main`. Leave `reviewed_plan` blank. Review the plan in
+   the logs (first deployment: only the project and environment variable).
+   Run again on `main` with the review code from the first run's summary. The
+   workflow checks the commit, target, credential version and rendered plan
+   before applying the fresh saved plan. Deletes and replacements are blocked.
+   The code checks for changes, not reviewer identity; configure environment
+   reviewers for independent approval. PR validation needs no production secrets.
 
 4. In a separate shell, run `npm ci` in `server/`. Inject the **direct**
    (non-pooled) Neon URL as `PAYROLL_DATABASE_URL` from your secret manager.
@@ -146,8 +153,9 @@ Check plan eligibility before using Vercel Hobby for company payroll.
 ### Secrets and rotation
 
 Vercel receives only the pooled `PAYROLL_DATABASE_URL` as a production
-secret. When the URL changes, update `TF_VAR_payroll_database_url`, increment
-`credential_version` in tfvars, apply and redeploy. Never use a `VITE_`
+secret. The ephemeral, write-only URL is not in the plan or review code.
+Whenever it changes, update `PAYROLL_DATABASE_URL` and increment
+`CREDENTIAL_VERSION` together in GitHub, then plan, apply and redeploy. Never use a `VITE_`
 prefix for secrets. The existing login limiter is per function instance,
 not a shared limit across instances.
 

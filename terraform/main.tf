@@ -1,5 +1,12 @@
 terraform {
   required_version = ">= 1.11, < 2.0"
+
+  backend "remote" {
+    workspaces {
+      name = "payroll-production"
+    }
+  }
+
   required_providers {
     vercel = {
       source  = "vercel/vercel"
@@ -23,6 +30,11 @@ variable "vercel_team_id" {
 variable "credential_version" {
   type    = number
   default = 1
+
+  validation {
+    condition     = var.credential_version >= 1 && floor(var.credential_version) == var.credential_version
+    error_message = "Use a positive integer for the database credential version."
+  }
 }
 
 provider "vercel" {
