@@ -1,0 +1,74 @@
+name: Terraform Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_plan:
+        description: Leave blank to plan. To apply, paste the review code from a previous plan.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-production
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: terraform
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+          terraform_wrapper: false
+      - run: terraform fmt -check
+      - name: Plan and apply only reviewed changes
+        env:
+          TF_IN_AUTOMATION: "true"
+          TF_TOKEN_app_terraform_io: ${{ secrets.TF_API_TOKEN }}
+          TF_ORG: ${{ vars.TF_CLOUD_ORGANIZATION }}
+          VERCEL_API_TOKEN: ${{ secrets.VERCEL_API_TOKEN }}
+          TF_VAR_vercel_team_id: ${{ vars.VERCEL_TEAM_ID }}
+          TF_VAR_payroll_database_url: ${{ secrets.PAYROLL_DATABASE_URL }}
+          TF_VAR_credential_version: ${{ vars.CREDENTIAL_VERSION }}
+          REVIEWED_PLAN: ${{ inputs.reviewed_plan }}
+        run: |
+          set -u
+          : "${TF_TOKEN_app_terraform_io:?Set TF_API_TOKEN}"
+          : "${TF_ORG:?Set TF_CLOUD_ORGANIZATION}"
+          : "${VERCEL_API_TOKEN:?Set VERCEL_API_TOKEN}"
+          : "${TF_VAR_vercel_team_id:?Set VERCEL_TEAM_ID}"
+          : "${TF_VAR_payroll_database_url:?Set PAYROLL_DATABASE_URL}"
+          : "${TF_VAR_credential_version:?Set CREDENTIAL_VERSION}"
+
+          terraform init -input=false -lockfile=readonly -backend-config="organization=$TF_ORG"
+          terraform validate
+          plan="$RUNNER_TEMP/production.tfplan"
+          terraform plan -input=false -lock-timeout=2m -no-color -out="$plan"
+          terraform show -json "$plan" | jq -e \
+            'all(.resource_changes[]?; .change.actions | index("delete") == null)' >/dev/null \
+            || { echo "::error::Unable to verify a non-destructive plan. Review manually."; exit 1; }
+
+          digest=$({
+            printf '%s\n' "$GITHUB_SHA" "$TF_ORG" "$TF_VAR_vercel_team_id" "$TF_VAR_credential_version"
+            terraform show -no-color "$plan"
+          } | sha256sum | cut -d' ' -f1)
+          if [[ -z "$REVIEWED_PLAN" ]]; then
+            echo "Review code: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$REVIEWED_PLAN" != "$digest" ]]; then
+            echo "::error::Plan mismatch. Run again without a review code and review the new plan."
+            exit 1
+          else
+            terraform apply -input=false -lock-timeout=2m "$plan"
+          fi
