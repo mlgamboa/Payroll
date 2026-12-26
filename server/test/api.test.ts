@@ -9,6 +9,7 @@ import { Role, User } from "../config/models/auth.model.js";
 import { routes } from "../src/routes.js";
 
 test("payroll API", async (t) => {
+  assert.ok(!process.env.PAYROLL_DATABASE_URL, "Unset PAYROLL_DATABASE_URL before testing");
   assert.ok(process.env.POSTGRES_DB?.endsWith("_test"), "Use a dedicated *_test database");
   t.after(() => database.close());
   await database.drop({ cascade: true });

@@ -1,6 +1,18 @@
 import { Sequelize } from "sequelize";
 
-export const database = new Sequelize({
+const url = process.env.PAYROLL_DATABASE_URL;
+if (process.env.VERCEL === "1" && !url) {
+  throw new Error("PAYROLL_DATABASE_URL is required on Vercel");
+}
+
+// URI sslmode options can override pg's certificate verification settings.
+export const database = url ? new Sequelize(url.split("?")[0], {
+  dialect: "postgres",
+  dialectOptions: { ssl: { rejectUnauthorized: true } },
+  pool: { max: 2, min: 0, idle: 10000 },
+  logging: false,
+  define: { timestamps: false, underscored: true },
+}) : new Sequelize({
   dialect: "postgres",
   host: process.env.POSTGRES_HOST ?? "localhost",
   port: Number(process.env.POSTGRES_PORT ?? 5432),

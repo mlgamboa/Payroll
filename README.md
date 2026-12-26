@@ -1,49 +1,155 @@
 # Payroll
 
-Semi-monthly payroll for a small company: a React, Vite, and TypeScript
-frontend, an Express and TypeScript API, and PostgreSQL.
+Payroll helps a small company's payroll administrator turn attendance records
+and daily rates into semi-monthly payslips. The administrator reviews pay,
+allowances and deductions before locking each pay period (a **cutoff**).
+The app exports a GCash CSV for payout; it does not transfer money.
 
-## Requirements
+[Local setup](#run-locally) · [Deployment](#deploying-to-vercel-and-neon) ·
+[Payroll workflow](#running-a-payroll) · [Calculation rules](#computation) ·
+[Tests](#tests)
 
-- Node.js 22 or newer and npm
-- Docker with the Docker Compose plugin
+## Technology and code layout
 
-## Getting started
+| Component | Technology | Where to start |
+| --- | --- | --- |
+| Web interface | React, TypeScript, Vite, React Router | [Pages](./client/src/pages/) and [API client](./client/src/services/api.service.ts) |
+| API | Node.js, Express, TypeScript, Zod, Argon2 | [Routes](./server/src/routes.ts) and [payroll calculator](./server/src/services/payroll-calculator.service.ts) |
+| Data | PostgreSQL, Sequelize models, Umzug migrations | [Models](./server/config/models/) and [migrations](./server/config/migrations/) |
+| Local database | PostgreSQL 17 in Docker Compose | [Compose configuration](./docker-compose.yml) |
+| Production | Terraform, Vercel static hosting and Functions, Neon PostgreSQL | [Infrastructure](./terraform/main.tf) and [routing](./vercel.json) |
 
-1. Copy `.env.example` to `.env` (required). Set `ADMIN_USERNAME` and an
-   `ADMIN_PASSWORD` of at least 10 characters, and adjust the database
-   credentials if needed.
-2. Start PostgreSQL:
+## Run locally
+
+Use Node.js 22.12+ on the 22.x line to match production, npm, and Docker
+with the Compose plugin. Only PostgreSQL runs in Docker. You don't need
+Terraform or cloud credentials. Start both terminals at the repository root.
+
+1. **Configure local credentials.** On a fresh checkout, run:
 
    ```sh
-   docker compose up -d db
+   cp .env.example .env
    ```
 
-3. In one terminal, install and start the API:
+   Edit `.env` and set `ADMIN_USERNAME` and `ADMIN_PASSWORD` (at least
+   10 characters). Keep the `POSTGRES_*` defaults for local use or change
+   `POSTGRES_PORT` if port 5432 is busy. Leave `PAYROLL_DATABASE_URL` unset:
+   it overrides the local database settings. Never commit `.env`.
+
+2. **Start PostgreSQL** and wait for its health check:
+
+   ```sh
+   docker compose up -d --wait db
+   ```
+
+3. **Terminal 1: initialize the database and run the API.**
 
    ```sh
    cd server
-   npm install
+   npm ci
    npm run db:init   # apply migrations
    npm run db:seed   # create the admin account
    npm run dev
    ```
 
-   To try the app with 20 fictional employees, use
-   `npm run db:seed -- --sample`.
+   To add 20 fictional employees to an empty employee table, use
+   `npm run db:seed -- --sample` instead of `npm run db:seed`.
+   Re-running the seed does not change an existing admin's password.
 
-4. In another terminal, install and start the frontend:
+4. **Terminal 2: run the frontend.**
 
    ```sh
    cd client
-   npm install
+   npm ci
    npm run dev
    ```
 
-The Vite development server proxies `/api` requests to the API at
-`http://localhost:3000`. The API health endpoint is `GET /api/health`.
+5. **Sign in** at the URL Vite prints (usually <http://localhost:5173>)
+   with the admin credentials you seeded. Vite proxies `/api` to Express
+   on port 3000. [API health](http://localhost:3000/api/health) should
+   return `{"status":"ok"}`. Signing in also checks database access.
 
-PostgreSQL is exposed on `localhost:5432` by default.
+**Stop and restart:** Press Ctrl+C in both terminals, then run
+`docker compose stop db` from the root. The database volume persists.
+Next time, start PostgreSQL and run `npm run dev` in each package.
+Run `npm ci` after dependency changes and `npm run db:init` in `server/`
+when new migrations land.
+
+## Deploying to Vercel and Neon
+
+[Terraform](./terraform/main.tf) connects one Vercel project to an existing
+Neon database. The Vite site and Express function use the same
+origin so `/api` requests keep the session cookie. Docker remains local.
+Check plan eligibility before using Vercel Hobby for company payroll.
+
+### What happens on a push
+
+- **Application changes:** Once connected, pushes to `main` trigger a
+  production deployment. Vercel runs `npm ci` and `npm run build` for
+  both packages. It serves `client/dist` and routes `/api/*` to
+  [the function](./api/payroll.mjs), which imports the compiled
+  [Express app](./server/src/app.ts). Other browser routes fall back to
+  `index.html` so React Router can handle direct links.
+- **Preview deployments:** Other branches can preview the UI. The API
+  intentionally fails to start without a database URL. Never connect a
+  preview to production payroll data.
+- **Infrastructure and schema changes:** A push does **not** run Terraform
+  or migrations. Review and apply infrastructure changes separately. For
+  schema changes, coordinate the migration with the release so the deployed
+  API remains compatible with the database.
+
+### First deployment
+
+1. Install Terraform >= 1.11 and < 2.0 and authorize the Vercel GitHub app for
+   `mlgamboa/Payroll`. Use a trusted checkout of the deployment code.
+2. In `terraform/`, copy `terraform.tfvars.example` to `terraform.tfvars`
+   and enter your Vercel team ID. Inject `VERCEL_API_TOKEN` and
+   `TF_VAR_payroll_database_url` (the existing production branch's **pooled**
+   Neon URL) from your secret manager for both plan and apply. Keep secrets
+   out of tfvars. The URL is ephemeral and the Vercel input is write-only.
+3. **Review the plan before applying.** If previous state tracks
+   `neon_project.payroll`, stop and detach it from Terraform management
+   before applying. Do not approve a plan that destroys the Neon project.
+   Use an encrypted, access-controlled backend for shared deployments.
+   The default local backend writes plaintext state; use only on private
+   encrypted storage. Never share state, saved plans or debug logs.
+
+   ```sh
+   umask 077
+   terraform init
+   terraform validate
+   terraform plan
+   terraform apply
+   ```
+
+4. In a separate shell, run `npm ci` in `server/`. Inject the **direct**
+   (non-pooled) Neon URL as `PAYROLL_DATABASE_URL` from your secret manager.
+   Confirm the target database, then apply migrations:
+
+   ```sh
+   npx --no-install tsx config/init-db.config.ts
+   ```
+
+   For initial setup only, inject `ADMIN_USERNAME` and `ADMIN_PASSWORD`
+   and create the admin:
+
+   ```sh
+   npx --no-install tsx config/seed.config.ts
+   ```
+
+   Close this shell afterward. These commands skip the local `.env`.
+
+5. Deploy `main` after provisioning and migration. Redeploy if Vercel built
+   before the secret was created. Check `/api/health`, then sign in to
+   verify database access.
+
+### Secrets and rotation
+
+Vercel receives only the pooled `PAYROLL_DATABASE_URL` as a production
+secret. When the URL changes, update `TF_VAR_payroll_database_url`, increment
+`credential_version` in tfvars, apply and redeploy. Never use a `VITE_`
+prefix for secrets. The existing login limiter is per function instance,
+not a shared limit across instances.
 
 ## Running a payroll
 
@@ -81,6 +187,21 @@ production to enable Secure cookies.
 
 ## Tests
 
-To run `npm test` from `server`, export the PostgreSQL connection variables
+[GitHub Actions CI](./.github/workflows/ci.yml) runs on pull requests targeting
+`main` and pushes to `main`. After the first successful run, require **Frontend
+Build**, **Backend Build**, **API Tests** and **Terraform Validate** in the
+`main` ruleset. API Tests runs the full server suite against disposable
+PostgreSQL. CI needs no production secrets and never applies Terraform.
+
+Run the calculation tests without a database from the repository root:
+
+```sh
+cd server
+npx --no-install tsx --test test/payroll-calculator.test.ts
+```
+
+**The API test erases everything in its target database.** For the full
+suite, unset `PAYROLL_DATABASE_URL` and export the local `POSTGRES_*` variables
 with `POSTGRES_DB` pointing to an existing database ending in `_test`. The API
-test **erases everything** in that database.
+test must use a disposable database, not your development database.
+Run `npm test` from `server/`; it does not load `.env` automatically.
