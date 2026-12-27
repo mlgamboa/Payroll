@@ -12,7 +12,7 @@ const links = [
 ] as const;
 
 export function Brand() {
-  return <strong className="brand"><Wallet aria-hidden="true" />AC Payroll</strong>;
+  return <strong className="brand"><img src="/assets/ac-payroll.png" alt="" />AC Payroll</strong>;
 }
 
 export function Layout({ user, onSignOut }: { user: User; onSignOut: () => void }) {
