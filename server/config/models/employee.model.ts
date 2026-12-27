@@ -30,7 +30,7 @@ export class Employee extends Model<InferAttributes<Employee, EmployeeOmit>, Inf
   declare lastName: string;
   declare departmentId: number;
   declare hiredDate: string | null;
-  declare gcashNumber: string | null;
+  declare email: string | null;
   declare status: CreationOptional<"active" | "inactive">;
   declare lateExempt: CreationOptional<boolean>;
   declare department?: NonAttribute<Department>;
@@ -44,7 +44,7 @@ Employee.init(
     lastName: DataTypes.STRING,
     departmentId: DataTypes.INTEGER,
     hiredDate: DataTypes.DATEONLY,
-    gcashNumber: DataTypes.STRING,
+    email: DataTypes.STRING(254),
     status: { type: DataTypes.STRING, defaultValue: "active" },
     lateExempt: { type: DataTypes.BOOLEAN, defaultValue: false },
   },

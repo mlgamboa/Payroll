@@ -3,7 +3,9 @@
 Payroll helps a small company's payroll administrator turn attendance records
 and daily rates into semi-monthly payslips. The administrator reviews pay,
 allowances and deductions before locking each pay period (a **cutoff**).
-The app exports a GCash CSV for payout; it does not transfer money.
+The app stores optional employee email addresses and includes them in payout
+CSVs. It does not email payslips or transfer money. Migration 003 stops if
+GCash numbers are present; back them up and clear them before migrating.
 
 [Local setup](#run-locally) · [Deployment](#deploying-to-vercel-and-neon) ·
 [Payroll workflow](#running-a-payroll) · [Calculation rules](#computation) ·
@@ -48,13 +50,15 @@ Terraform or cloud credentials. Start both terminals at the repository root.
    cd server
    npm ci
    npm run db:init   # apply migrations
-   npm run db:seed   # create the admin account
+   npm run db:seed   # add missing admin and salary grades
    npm run dev
    ```
 
-   To add 20 fictional employees to an empty employee table, use
-   `npm run db:seed -- --sample` instead of `npm run db:seed`.
-   Re-running the seed does not change an existing admin's password.
+   Each run checks the configured admin username and Grade 1 (PHP 610),
+   Grade 2 (PHP 695), and Grade 3 (PHP 700). Existing passwords and rates
+   are preserved. For development only, `npm run db:seed -- --sample` also
+   fills in missing fictional employees (SAMPLE-01 through SAMPLE-20) and
+   their initial rates, even if other employees already exist.
 
 4. **Terminal 2: run the frontend.**
 
@@ -138,7 +142,7 @@ Check plan eligibility before using Vercel Hobby for company payroll.
    ```
 
    For initial setup only, inject `ADMIN_USERNAME` and `ADMIN_PASSWORD`
-   and create the admin:
+   and seed the admin and default salary grades:
 
    ```sh
    npx --no-install tsx config/seed.config.ts
@@ -163,26 +167,38 @@ not a shared limit across instances.
 
 1. In Employees, select Add employee to enter a department and daily rate.
    Search by name or number and filter by department to edit existing records.
-2. Add any holidays for the period.
-3. Record attendance per date (shift, time in, overtime). Search narrows the
+2. Add any holidays for the period. Use the calendar button or type dates
+   by segment. Attendance times use hour, minute, and AM/PM segments;
+   use the arrow keys to move between segments or adjust a value.
+3. Record attendance per date. For Present, late minutes combine arrival after
+   shift start and departure before shift end. A missing punch adds nothing;
+   extra time never offsets missed minutes. Enter minutes to override or clear
+   to recalculate. Half and custom days use manual late minutes. Search narrows the
    view only. Save attendance saves the whole day, including hidden rows.
-4. Create a cutoff (11th–25th, or 26th–10th) and add allowances, deductions,
-   and cash advance repayments.
-5. Review the figures, finalize, then print payslips or download the GCash CSV.
-   Finalized cutoffs cannot be changed.
+4. Create a pay period (11th–25th or 26th–10th). Enter each employee's
+   allowance totals and deductions for those work dates. Payroll calculates
+   overtime from recorded OT hours; do not add it again as an allowance.
+5. Review both dates and totals, finalize, then select salary or allowance
+   to print slips or download the corresponding payout CSV. Blank dates default
+   to five days after cutoff and five days after salary respectively. Previously
+   finalized single-payment cutoffs retain their combined slips and CSV.
 
 ## Computation
 
-- Basic pay = days worked (half day = 0.5) × daily rate
+- Basic pay = days worked (half day = 0.5) × daily rate. Custom days use
+  regular minutes divided by configured minutes per day. Exclude overtime
+  and enter lateness manually for custom days only if not already deducted.
 - Late deduction = daily rate ÷ paid hours × late minutes ÷ 60, unless the
   employee is exempt
 - Overtime = daily rate ÷ paid hours × overtime hours × overtime multiplier
 - Holiday premium = days worked × daily rate × (holiday multiplier − 1)
-- Net pay = basic − late + overtime + holiday + allowances − deductions
+- Salary = basic − late + holiday − deductions
+- Allowance payout = allowances + overtime
+- Net pay = salary + allowance payout
 
-Absences are not deducted again. The overtime multiplier defaults to 1 (100%);
-Philippine labor law generally requires at least 1.25 on ordinary days, so
-confirm this setting before paying. SSS, PhilHealth, Pag-IBIG, and 13th month
+Absences are not deducted again. Migration 002 changes the old overtime
+multiplier of 1 to 1.25 (125%) and preserves other values. Confirm the
+setting before paying. SSS, PhilHealth, Pag-IBIG, and 13th month
 pay are not computed; enter them as manual items.
 
 ## API

@@ -136,6 +136,47 @@ dialog .close { float: right; }
 dialog h2 { padding: .5rem 3rem .5rem 0; }
 dialog .form { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
 dialog .error { grid-column: 1 / -1; }
+.picker-input, .picker-input .react-aria-DateInput {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.picker-input {
+  min-height: 42px;
+  padding: 0 .65rem;
+  gap: .45rem;
+  background: white;
+  color: var(--ink);
+  border: 1px solid #c8d6d1;
+  border-radius: 9px;
+  font-size: .95rem;
+  font-weight: 400;
+}
+.picker-input:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px var(--mint); }
+.picker-input[data-disabled] { opacity: .55; }
+.picker-input .react-aria-DateSegment { padding: .15rem .05rem; border-radius: 4px; }
+.picker-input[role="group"] { gap: 0; justify-content: center; }
+.picker-input [data-type="dayPeriod"] { margin-inline-start: .15rem; }
+.picker-input [data-placeholder] { color: var(--muted); }
+.picker-input .react-aria-DateSegment:focus { background: var(--green); color: white; outline: none; }
+.picker-input button { background: transparent; color: var(--green); padding: .3rem; min-height: 32px; margin-left: auto; }
+.picker-input button:hover { background: var(--mint); }
+.calendar-dialog { width: fit-content; max-width: 96vw; padding: 1rem; }
+.calendar-dialog .rdp-root {
+  --rdp-accent-color: var(--green);
+  --rdp-accent-background-color: var(--mint);
+  --rdp-day-width: min(11.5vw, 44px);
+  --rdp-day-height: var(--rdp-day-width);
+  --rdp-day_button-width: var(--rdp-day-width);
+  --rdp-day_button-height: var(--rdp-day-width);
+  margin-block: .5rem;
+}
+.calendar-dialog :is(td,th) { padding: 0; border: none; text-align: center; background: transparent; }
+.calendar-dialog tr:hover { background: transparent; }
+.calendar-dialog .rdp-root button { background: transparent; color: var(--ink); padding: 0; min-height: 0; }
+.calendar-dialog .rdp-root button:hover { background: var(--mint); }
+.calendar-dialog .rdp-selected button { background: var(--green); color: white; }
+.calendar-dialog .rdp-dropdown { padding: 0; min-height: 0; }
 .table-wrap { overflow: auto; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .93rem; }
 th, td { padding: .8rem; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
@@ -144,6 +185,12 @@ tbody tr:hover, .cutoff:hover { background: #f6fbf9; }
 td button { min-height: 34px; padding: .35rem .8rem; }
 td input[type="number"] { width: 6rem; }
 .attendance { max-height: 66vh; padding: 0; }
+.attendance select {
+  appearance: none;
+  field-sizing: content;
+  padding-inline: .75rem 2rem;
+  background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23182f31' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .55rem center / 1rem;
+}
 .attendance th { position: sticky; top: 0; z-index: 2; }
 .attendance td:first-child { position: sticky; left: 0; background: white; z-index: 1; max-width: 36vw; white-space: normal; }
 .attendance th:first-child { left: 0; z-index: 3; }

@@ -16,6 +16,11 @@ const rateOn = (rates: CalculationInput["rates"], date: string) =>
     .filter((rate) => rate.effectiveFrom <= date)
     .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0]?.dailyRate;
 
+export function splitPay(pay: { netPay: number; otPay: number; allowances: number }) {
+  const allowancePay = roundMoney(pay.allowances + pay.otPay);
+  return { salaryPay: roundMoney(pay.netPay - allowancePay), allowancePay };
+}
+
 export function calculatePay(input: CalculationInput) {
   let days = 0;
   let absences = 0;
@@ -47,7 +52,7 @@ export function calculatePay(input: CalculationInput) {
 
   const breakdown = {
     dailyRate: rateOn(input.rates, input.periodEnd) ?? 0,
-    days,
+    days: Number(days.toFixed(6)),
     absences,
     lateMinutes,
     otMinutes,
@@ -62,5 +67,5 @@ export function calculatePay(input: CalculationInput) {
     breakdown.basicPay - breakdown.lateDeduction + breakdown.otPay + breakdown.holidayPay +
       breakdown.allowances - breakdown.deductions,
   );
-  return { ...breakdown, netPay };
+  return { ...breakdown, netPay, ...splitPay({ ...breakdown, netPay }) };
 }

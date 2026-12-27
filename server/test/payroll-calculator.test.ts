@@ -36,6 +36,17 @@ test("does not deduct an absent day twice", () => {
   assert.deepEqual([pay.days, pay.absences, pay.netPay], [12, 1, 7440]);
 });
 
+test("matches the register's separate salary and allowance including overtime once", () => {
+  const pay = calculatePay(input({
+    rates: [{ effectiveFrom: "2026-01-01", dailyRate: 610 }],
+    logs: workedDays(13, 381, 180),
+    holidays: [{ date: "2026-12-11", multiplier: 1.3 }],
+    otMultiplier: 1.25,
+    items: [{ type: "deduction", amount: 300 }, { type: "allowance", amount: 1860 }],
+  }));
+  assert.deepEqual([pay.salaryPay, pay.otPay, pay.allowancePay, pay.netPay], [7328.81, 285.94, 2145.94, 9474.75]);
+});
+
 test("applies a rate change from its effective date", () => {
   const rates = [
     { effectiveFrom: "2026-01-01", dailyRate: 500 },

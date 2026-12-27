@@ -24,7 +24,8 @@ export class TimeLog extends Model<InferAttributes<TimeLog>, InferCreationAttrib
   declare workDate: string;
   declare timeIn: string | null;
   declare timeOut: string | null;
-  declare dayFraction: number | string;
+  declare dayFraction: number | string | null;
+  declare regularMinutes: number | null;
   declare lateMinutes: number;
   declare otMinutes: number;
   declare remarks: string | null;
@@ -37,6 +38,7 @@ TimeLog.init(
     timeIn: DataTypes.TIME,
     timeOut: DataTypes.TIME,
     dayFraction: DataTypes.DECIMAL(2, 1),
+    regularMinutes: DataTypes.INTEGER,
     lateMinutes: DataTypes.INTEGER,
     otMinutes: DataTypes.INTEGER,
     remarks: DataTypes.STRING,

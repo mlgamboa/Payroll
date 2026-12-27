@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { ActionForm, Editor, ErrorMessage, Field, peso, SearchBox, todayDate, useLoad } from "../components/ui.component";
+import { DatePicker } from "../components/pickers.component";
 import { api, type Department, type Employee, type SalaryGrade } from "../services/api.service";
 
 function RateFields({ grades }: { grades: SalaryGrade[] }) {
@@ -19,7 +20,7 @@ function RateFields({ grades }: { grades: SalaryGrade[] }) {
         </select>
       </Field>
       <Field label="Daily rate"><input name="dailyRate" type="number" min="0.01" step="0.01" required /></Field>
-      <Field label="Effective from"><input name="effectiveFrom" type="date" defaultValue={todayDate()} required /></Field>
+      <DatePicker label="Effective from" name="effectiveFrom" defaultValue={todayDate()} required />
     </>
   );
 }
@@ -43,14 +44,14 @@ export function EmployeesPage() {
   );
   const selected = employees.data?.find((item) => item.id === selectedId);
 
-  async function save(values: Record<string, string>, form: HTMLFormElement) {
+  async function save(values: Record<string, string>) {
     const data = {
       employeeNo: values.employeeNo,
       firstName: values.firstName,
       lastName: values.lastName,
       departmentId: Number(values.departmentId),
       hiredDate: values.hiredDate || null,
-      gcashNumber: values.gcashNumber,
+      email: values.email,
       status: values.status,
       lateExempt: values.lateExempt === "on",
     };
@@ -58,7 +59,7 @@ export function EmployeesPage() {
       await api(`/employees/${selected.id}`, "PUT", data);
     } else {
       await api("/employees", "POST", { ...data, rate: toRate(values) });
-      form.reset();
+      setSelectedId(null);
     }
     employees.reload();
   }
@@ -81,7 +82,7 @@ export function EmployeesPage() {
       <section className="card table-wrap">
         <table>
           <thead>
-            <tr><th>No.</th><th>Name</th><th>Department</th><th>Daily rate</th><th>GCash</th><th>Status</th><th /></tr>
+            <tr><th>No.</th><th>Name</th><th>Department</th><th>Daily rate</th><th>Email</th><th>Status</th><th /></tr>
           </thead>
           <tbody>
             {matches?.map((item) => (
@@ -90,7 +91,7 @@ export function EmployeesPage() {
                 <td>{item.lastName}, {item.firstName}</td>
                 <td>{item.department.name}</td>
                 <td>{item.currentRate === null ? "—" : peso(item.currentRate)}</td>
-                <td>{item.gcashNumber ?? "—"}</td>
+                <td>{item.email ?? "—"}</td>
                 <td><span className={`badge ${item.status}`}>{item.status}</span></td>
                 <td><button type="button" className="secondary" onClick={() => setSelectedId(item.id)}>Edit</button></td>
               </tr>
@@ -114,8 +115,8 @@ export function EmployeesPage() {
                 {departments.data.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </Field>
-            <Field label="Date hired"><input name="hiredDate" type="date" defaultValue={selected?.hiredDate ?? ""} /></Field>
-            <Field label="GCash number"><input name="gcashNumber" defaultValue={selected?.gcashNumber ?? ""} maxLength={20} /></Field>
+            <DatePicker label="Date hired" name="hiredDate" defaultValue={selected?.hiredDate ?? ""} />
+            <Field label="Email"><input type="email" name="email" defaultValue={selected?.email ?? ""} maxLength={254} /></Field>
             <Field label="Status">
               <select name="status" defaultValue={selected?.status ?? "active"}>
                 <option value="active">Active</option>

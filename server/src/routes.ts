@@ -65,7 +65,5 @@ routes.post("/pay-periods/:id/finalize", handle(payroll.finalizePeriod, requireA
 routes.get("/pay-periods/:id/export", handle(payroll.exportPeriod, requireAdmin, byId));
 routes.post("/pay-periods/:id/items", handle(payroll.addItem, requireAdmin, byIdWith(schema.itemBody)));
 routes.delete("/pay-items/:id", handle(payroll.deleteItem, requireAdmin, byId));
-routes.get("/cash-advances", handle(payroll.listAdvances, requireAdmin));
-routes.post("/cash-advances", handle(payroll.createAdvance, requireAdmin, body(schema.advanceBody)));
 
 routes.use(handleError);
