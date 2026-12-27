@@ -1,0 +1,43 @@
+name: Initialize Production Admin
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  seed-admin:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+
+    defaults:
+      run:
+        working-directory: server
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - run: npm ci
+
+      - name: Create production administrator
+        env:
+          PAYROLL_DATABASE_URL: ${{ secrets.PAYROLL_DATABASE_URL }}
+          ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          set -u
+          : "${PAYROLL_DATABASE_URL:?Missing database URL}"
+          : "${ADMIN_USERNAME:?Missing admin username}"
+          : "${ADMIN_PASSWORD:?Missing admin password}"
+
+          npm run db:seed
