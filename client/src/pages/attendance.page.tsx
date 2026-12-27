@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { ErrorMessage, Field, SearchBox, todayDate, useAction, useLoad } from "../components/ui.component";
+import { ErrorMessage, SearchBox, todayDate, useAction, useLoad } from "../components/ui.component";
+import { DatePicker, TimePicker } from "../components/pickers.component";
 import { api, type AttendanceRow } from "../services/api.service";
+import { missedMinutes } from "../../../server/src/shared/attendance-time";
 
 export function AttendancePage() {
   const [date, setDate] = useState(todayDate);
@@ -22,7 +24,8 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
   function change(employeeId: number, changes: Partial<AttendanceRow>) {
     setSaved(false);
     // Editing the status or a time returns lateness to automatic calculation.
-    const recalculate = "status" in changes || "timeIn" in changes || "shiftStart" in changes ? { lateMinutes: null } : {};
+    const recalculate = ["status", "timeIn", "timeOut", "shiftStart", "shiftEnd"].some((key) => key in changes)
+      ? { lateMinutes: null } : {};
     setRows((current) =>
       current.map((row) => (row.employeeId === employeeId ? { ...row, ...recalculate, ...changes } : row)),
     );
@@ -46,15 +49,11 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
       <h1>Attendance</h1>
       <fieldset disabled={action.busy}>
       <section className="card toolbar">
-        <Field label="Date"><input type="date" value={date} onChange={(event) => {
-          if (event.target.value && (!dirty || window.confirm("Discard unsaved attendance changes?"))) setDate(event.target.value);
-        }} /></Field>
-        <Field label="Default shift start">
-          <input type="time" value={shift.start} onChange={(event) => setShift({ ...shift, start: event.target.value })} />
-        </Field>
-        <Field label="Default shift end">
-          <input type="time" value={shift.end} onChange={(event) => setShift({ ...shift, end: event.target.value })} />
-        </Field>
+        <DatePicker label="Date" value={date} disabled={action.busy} onChange={(next) => {
+          if (!dirty || window.confirm("Discard unsaved attendance changes?")) setDate(next);
+        }} />
+        <TimePicker showLabel label="Default shift start" disabled={action.busy} value={shift.start} onChange={(start) => setShift({ ...shift, start })} />
+        <TimePicker showLabel label="Default shift end" disabled={action.busy} value={shift.end} onChange={(end) => setShift({ ...shift, end })} />
         <button
           type="button"
           className="secondary"
@@ -67,7 +66,7 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
           Mark unrecorded as present
         </button>
       </section>
-      <p className="hint">Leave time in blank when the employee was on time. Leave late blank to calculate it.</p>
+      <p className="hint">For Present, late minutes include late arrival plus early departure. Enter a number to override, or clear it for automatic calculation. For Custom, enter regular hours and minutes excluding overtime, before any late deduction.</p>
       <div className="toolbar">
         <SearchBox label="Find employee" value={query} onChange={setQuery} />
         <span>{rows.filter((row) => row.status !== "none").length} of {rows.length} recorded</span>
@@ -86,13 +85,15 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
             {visible.map((row) => {
               const update = (changes: Partial<AttendanceRow>) => change(row.employeeId, changes);
               const off = row.status === "none" || row.status === "absent";
+              const automatic = row.status === "present" && (row.shiftStart || shift.start) && (row.shiftEnd || shift.end)
+                ? missedMinutes(row.shiftStart || shift.start, row.shiftEnd || shift.end, row.timeIn, row.timeOut)
+                : null;
               const time = (key: "shiftStart" | "shiftEnd" | "timeIn" | "timeOut", fallback = "") => (
-                <input
-                  type="time"
-                  aria-label={`${row.name} ${key}`}
-                  disabled={off}
+                <TimePicker
+                  label={`${row.name} ${key}`}
+                  disabled={off || action.busy}
                   value={row[key] ?? fallback}
-                  onChange={(event) => update({ [key]: event.target.value || null })}
+                  onChange={(time) => update({ [key]: time || null })}
                 />
               );
               return (
@@ -102,13 +103,31 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
                     <select
                       aria-label={`${row.name} status`}
                       value={row.status}
-                      onChange={(event) => update({ status: event.target.value as AttendanceRow["status"] })}
+                      onChange={(event) => update({ status: event.target.value as AttendanceRow["status"], regularMinutes: null })}
                     >
                       <option value="none">Not recorded</option>
                       <option value="present">Present</option>
                       <option value="half">Half day</option>
+                      <option value="custom">Custom</option>
                       <option value="absent">Absent</option>
                     </select>
+                    {row.status === "custom" && (
+                      <div className="actions">
+                        <input type="number" min="0" max="24" placeholder="hr"
+                          aria-label={`${row.name} regular hours`}
+                          value={row.regularMinutes == null ? "" : Math.floor(row.regularMinutes / 60)}
+                          onChange={(event) => update({ regularMinutes: Number(event.target.value) * 60 + (row.regularMinutes ?? 0) % 60 })} />
+                        <input type="number" min="0" max="59" placeholder="min"
+                          aria-label={`${row.name} regular minutes`}
+                          value={row.regularMinutes == null ? "" : row.regularMinutes % 60}
+                          onChange={(event) => {
+                            const minutes = Number(event.target.value);
+                            if (Number.isInteger(minutes) && minutes >= 0 && minutes < 60) {
+                              update({ regularMinutes: Math.floor((row.regularMinutes ?? 0) / 60) * 60 + minutes });
+                            }
+                          }} />
+                      </div>
+                    )}
                   </td>
                   <td>{time("shiftStart", shift.start)}</td>
                   <td>{time("shiftEnd", shift.end)}</td>
@@ -116,9 +135,10 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
                   <td>{time("timeOut")}</td>
                   <td>
                     <input
-                      type="number" min="0" max="1440" placeholder="auto"
+                      type="number" min="0" max="1440"
                       aria-label={`${row.name} late minutes`} disabled={off}
-                      value={row.lateMinutes ?? ""}
+                      value={row.lateMinutes ?? automatic ?? ""}
+                      onFocus={(event) => event.currentTarget.select()}
                       onChange={(event) => update({ lateMinutes: event.target.value === "" ? null : Number(event.target.value) })}
                     />
                   </td>

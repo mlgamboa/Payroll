@@ -1,28 +1,38 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { ActionForm, ErrorMessage, Field, peso, useAction, useLoad } from "../components/ui.component";
-import { api, type CashAdvance, type Employee, type PeriodDetail, type Payslip } from "../services/api.service";
+import { api, type Employee, type PeriodDetail, type Payslip } from "../services/api.service";
 
-function PayslipCard({ slip, detail }: { slip: Payslip; detail: PeriodDetail }) {
-  const items = detail.items.filter((item) => item.employeeId === slip.employeeId);
-  const lines: [string, number][] = [
+type Payment = "salary" | "allowance" | "combined";
+
+function PayslipCard({ slip, detail, payment }: { slip: Payslip; detail: PeriodDetail; payment: Payment }) {
+  const allowance = payment === "allowance";
+  const amount = allowance ? slip.allowancePay : payment === "salary" ? slip.salaryPay : slip.netPay;
+  const date = allowance ? detail.period.allowanceDate : detail.period.payDate;
+  const items = detail.items.filter((item) => item.employeeId === slip.employeeId &&
+    (payment === "combined" || item.type === (allowance ? "allowance" : "deduction")));
+  const lines: [string, number][] = [];
+  if (!allowance) lines.push(
     [`Basic pay (${slip.days} days)`, slip.basicPay],
     [`Late (${slip.lateMinutes} min)`, -slip.lateDeduction],
-    [`Overtime (${slip.otMinutes / 60} hr)`, slip.otPay],
     ["Holiday premium", slip.holidayPay],
-    ...items.map((item): [string, number] => [
+  );
+  if (payment !== "salary") lines.push([`Overtime (${slip.otMinutes / 60} hr)`, slip.otPay]);
+  for (const item of items) {
+    lines.push([
       item.description ? `${item.category}: ${item.description}` : item.category,
       item.type === "allowance" ? item.amount : -item.amount,
-    ]),
-  ];
+    ]);
+  }
   return (
     <article className="payslip">
       <h3>{slip.name} ({slip.employeeNo})</h3>
+      <strong>{allowance ? "Allowance slip" : "Payslip"} {date}</strong>
       <p>{detail.period.startDate} to {detail.period.endDate} · Daily rate {peso(slip.dailyRate)} · Absences {slip.absences}</p>
       <table>
         <tbody>
           {lines.map(([label, amount], index) => <tr key={index}><td>{label}</td><td>{peso(amount)}</td></tr>)}
-          <tr><th>Net pay</th><th>{peso(slip.netPay)}</th></tr>
+          <tr><th>{allowance ? "Net allowance" : "Net pay"}</th><th>{peso(amount)}</th></tr>
         </tbody>
       </table>
     </article>
@@ -33,12 +43,12 @@ export function PayPeriodPage() {
   const { id } = useParams();
   const detail = useLoad<PeriodDetail>(`/pay-periods/${id}`);
   const employees = useLoad<Employee[]>("/employees");
-  const advances = useLoad<CashAdvance[]>("/cash-advances");
   const action = useAction();
   const [employeeId, setEmployeeId] = useState("");
+  const [showAllowance, setShowAllowance] = useState(false);
   const data = detail.data;
 
-  const reload = () => { detail.reload(); advances.reload(); };
+  const reload = detail.reload;
   const nameOf = (value: number) => {
     const employee = employees.data?.find((item) => item.id === value);
     return employee ? `${employee.firstName} ${employee.lastName}` : "";
@@ -46,20 +56,26 @@ export function PayPeriodPage() {
 
   if (!data) return detail.error ? <ErrorMessage>{detail.error}</ErrorMessage> : <p role="status">Loading payroll…</p>;
   const draft = data.period.status === "draft";
+  const split = !!data.period.allowanceDate;
+  const payment = !split ? "combined" : showAllowance ? "allowance" : "salary";
   const chosen = Number(employeeId || employees.data?.[0]?.id);
 
   return (
     <>
       <div className="no-print">
-        <h1>Cutoff {data.period.startDate} to {data.period.endDate}</h1>
+        <h1>Pay period {data.period.startDate} to {data.period.endDate}</h1>
         <p className="hint">
           {draft ? "Draft: figures update as attendance and items change." : "Finalized: these figures are locked."}
         </p>
-        <ErrorMessage>{detail.error || action.error || employees.error || advances.error}</ErrorMessage>
+        <ErrorMessage>{detail.error || action.error || employees.error}</ErrorMessage>
         <div className="heading">
-          <strong className="total">{peso(data.total)}</strong>
+          <strong className="total">Total {peso(data.total)}</strong>
           <span>{data.slips.length} payslips · <span className={`badge ${data.period.status}`}>{data.period.status}</span></span>
         </div>
+        {split && <p>
+          Salary · {data.period.payDate}: <strong>{peso(data.salaryTotal)}</strong>
+          {" · "}Allowances including OT · {data.period.allowanceDate}: <strong>{peso(data.allowanceTotal)}</strong>
+        </p>}
         <div className="actions">
           {draft ? (
             <button
@@ -68,12 +84,14 @@ export function PayPeriodPage() {
               onClick={() => window.confirm(`Finalize ${data.slips.length} payslips totalling ${peso(data.total)}? This cannot be undone.`)
                 && action.run(async () => { await api(`/pay-periods/${id}/finalize`, "POST"); reload(); })}
             >
-              Finalize cutoff
+              Finalize pay period
             </button>
           ) : (
             <>
-              <a className="button" href={`/api/pay-periods/${id}/export`}>Download GCash CSV</a>
-              <button type="button" className="secondary" onClick={() => window.print()}>Print payslips</button>
+              {split ? <>
+                <a className="button" href={`/api/pay-periods/${id}/export?payout=salary`}>Salary CSV</a>
+                <a className="button" href={`/api/pay-periods/${id}/export?payout=allowance`}>Allowance CSV</a>
+              </> : <a className="button" href={`/api/pay-periods/${id}/export`}>Download payout CSV</a>}
             </>
           )}
           <button type="button" className="secondary" onClick={reload}>Refresh</button>
@@ -84,7 +102,8 @@ export function PayPeriodPage() {
             <thead>
               <tr>
                 <th>Employee</th><th>Days</th><th>Basic</th><th>Late</th><th>OT</th>
-                <th>Holiday</th><th>Allowances</th><th>Deductions</th><th>Net pay</th>
+                <th>Holiday</th><th>Allowances</th><th>Deductions</th>
+                {split && <><th>Net salary</th><th>Allowance + OT</th></>}<th>Net pay</th>
               </tr>
             </thead>
             <tbody>
@@ -93,17 +112,21 @@ export function PayPeriodPage() {
                   <td>{slip.name}</td><td>{slip.days}</td><td>{peso(slip.basicPay)}</td>
                   <td>{peso(slip.lateDeduction)}</td><td>{peso(slip.otPay)}</td><td>{peso(slip.holidayPay)}</td>
                   <td>{peso(slip.allowances)}</td><td>{peso(slip.deductions)}</td>
+                  {split && <><td>{peso(slip.salaryPay)}</td><td>{peso(slip.allowancePay)}</td></>}
                   <td><strong>{peso(slip.netPay)}</strong></td>
                 </tr>
               ))}
-              {!data.slips.length && <tr><td colSpan={9}>Record attendance within these dates to see payslips.</td></tr>}
+              {!data.slips.length && <tr><td colSpan={split ? 11 : 9}>Record attendance within these dates to see payslips.</td></tr>}
             </tbody>
-            <tfoot><tr><th colSpan={8}>Total payroll</th><th>{peso(data.total)}</th></tr></tfoot>
+            <tfoot><tr><th colSpan={8}>Total payroll</th>
+              {split && <><th>{peso(data.salaryTotal)}</th><th>{peso(data.allowanceTotal)}</th></>}
+              <th>{peso(data.total)}</th></tr></tfoot>
           </table>
         </section>
 
         <section className="card table-wrap">
           <h2>Allowances and deductions</h2>
+          {draft && <p className="hint">Enter each allowance as a total for this pay period. Payroll adds overtime from Attendance automatically. Do not enter it again.</p>}
           {draft && (
             <ActionForm
               submitLabel="Add item"
@@ -112,7 +135,6 @@ export function PayPeriodPage() {
                   ...values,
                   employeeId: chosen,
                   amount: Number(values.amount),
-                  cashAdvanceId: values.cashAdvanceId ? Number(values.cashAdvanceId) : null,
                 });
                 form.reset();
                 reload();
@@ -133,19 +155,11 @@ export function PayPeriodPage() {
                 <input name="category" list="categories" maxLength={50} required />
               </Field>
               <datalist id="categories">
-                {["Cash advance", "Store purchase", "SSS", "PhilHealth", "Pag-IBIG", "13th month", "Reimbursement", "Other"]
+                {["Daily allowance", "Meal", "Transportation", "Incentives", "Store purchase", "SSS", "PhilHealth", "Pag-IBIG", "13th month", "Reimbursement", "Other"]
                   .map((value) => <option key={value} value={value} />)}
               </datalist>
               <Field label="Description"><input name="description" maxLength={255} /></Field>
               <Field label="Amount"><input name="amount" type="number" min="0.01" step="0.01" required /></Field>
-              <Field label="Repays cash advance">
-                <select name="cashAdvanceId" key={chosen}>
-                  <option value="">No</option>
-                  {advances.data?.filter((item) => item.employeeId === chosen && item.balance > 0).map((item) => (
-                    <option key={item.id} value={item.id}>{item.date}: {peso(item.balance)} left</option>
-                  ))}
-                </select>
-              </Field>
             </ActionForm>
           )}
           <table>
@@ -172,10 +186,18 @@ export function PayPeriodPage() {
             </tbody>
           </table>
         </section>
-        <h2>Payslips</h2>
+        <div className="actions">
+          {split && <select aria-label="Slip type" value={payment} onChange={(event) => setShowAllowance(event.target.value === "allowance")}>
+            <option value="salary">Salary slips · {data.period.payDate}</option>
+            <option value="allowance">Allowance slips · {data.period.allowanceDate}</option>
+          </select>}
+          {!draft && <button type="button" className="secondary" onClick={() => window.print()}>
+            {payment === "allowance" ? "Print allowance slips" : "Print payslips"}
+          </button>}
+        </div>
       </div>
       <div className="payslips">
-        {data.slips.map((slip) => <PayslipCard key={slip.employeeId} slip={slip} detail={data} />)}
+        {data.slips.map((slip) => <PayslipCard key={slip.employeeId} slip={slip} detail={data} payment={payment} />)}
       </div>
     </>
   );

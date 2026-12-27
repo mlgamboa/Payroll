@@ -13,6 +13,7 @@ export class PayPeriod extends Model<InferAttributes<PayPeriod>, InferCreationAt
   declare startDate: string;
   declare endDate: string;
   declare payDate: string | null;
+  declare allowanceDate: string | null;
   declare status: CreationOptional<"draft" | "finalized">;
   declare finalizedBy: number | null;
   declare finalizedAt: Date | null;
@@ -23,6 +24,7 @@ PayPeriod.init(
     startDate: DataTypes.DATEONLY,
     endDate: DataTypes.DATEONLY,
     payDate: DataTypes.DATEONLY,
+    allowanceDate: DataTypes.DATEONLY,
     status: { type: DataTypes.STRING, defaultValue: "draft" },
     finalizedBy: DataTypes.INTEGER,
     finalizedAt: DataTypes.DATE,
@@ -57,7 +59,7 @@ Payslip.init(
     payPeriodId: DataTypes.INTEGER,
     employeeId: DataTypes.INTEGER,
     dailyRate: money,
-    days: DataTypes.DECIMAL(5, 1),
+    days: DataTypes.DECIMAL(10, 6),
     absences: DataTypes.INTEGER,
     lateMinutes: DataTypes.INTEGER,
     otMinutes: DataTypes.INTEGER,
@@ -72,18 +74,6 @@ Payslip.init(
   { sequelize: database, tableName: "payslips" },
 );
 
-export class CashAdvance extends Model<InferAttributes<CashAdvance>, InferCreationAttributes<CashAdvance>> {
-  declare id: CreationOptional<number>;
-  declare employeeId: number;
-  declare date: string;
-  declare amount: number | string;
-  declare note: string | null;
-}
-CashAdvance.init(
-  { id, employeeId: DataTypes.INTEGER, date: DataTypes.DATEONLY, amount: money, note: DataTypes.STRING },
-  { sequelize: database, tableName: "cash_advances" },
-);
-
 export class PayslipItem extends Model<InferAttributes<PayslipItem>, InferCreationAttributes<PayslipItem>> {
   declare id: CreationOptional<number>;
   declare payPeriodId: number;
@@ -92,7 +82,6 @@ export class PayslipItem extends Model<InferAttributes<PayslipItem>, InferCreati
   declare category: string;
   declare description: string | null;
   declare amount: number | string;
-  declare cashAdvanceId: number | null;
 }
 PayslipItem.init(
   {
@@ -103,7 +92,6 @@ PayslipItem.init(
     category: DataTypes.STRING,
     description: DataTypes.STRING,
     amount: money,
-    cashAdvanceId: DataTypes.INTEGER,
   },
   { sequelize: database, tableName: "payslip_items" },
 );

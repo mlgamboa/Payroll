@@ -17,8 +17,8 @@ export const employeeBody = z.object({
   lastName: name,
   departmentId: id,
   hiredDate: date.nullish().transform((value) => value ?? null),
-  gcashNumber: z.string().trim().regex(/^[0-9+\- ]{0,20}$/, "Use digits only").nullish()
-    .transform((value) => value || null),
+  email: z.string().trim().transform((value) => value || null)
+    .pipe(z.email().max(254).nullable()).nullish(),
   status: z.enum(["active", "inactive"]).default("active"),
   lateExempt: z.boolean().default(false),
 });
@@ -38,7 +38,8 @@ export const attendanceBody = z.object({
   entries: z.array(
     z.object({
       employeeId: id,
-      status: z.enum(["none", "present", "half", "absent"]),
+      status: z.enum(["none", "present", "half", "absent", "custom"]),
+      regularMinutes: z.number().int().min(1).max(1440).nullish(),
       shiftStart: time,
       shiftEnd: time,
       timeIn: time.nullish().transform((value) => value || null),
@@ -46,7 +47,8 @@ export const attendanceBody = z.object({
       lateMinutes: z.number().int().min(0).max(1440).optional(),
       otMinutes: z.number().int().min(0).max(1440).default(0),
       remarks: optionalText,
-    }),
+    }).refine((row) => (row.status === "custom") === (row.regularMinutes != null),
+      "Enter regular minutes only for custom attendance"),
   ).max(200),
 });
 
@@ -60,6 +62,7 @@ export const holidayBody = z.object({
 export const periodBody = z.object({
   startDate: date.refine((value) => ["11", "26"].includes(value.slice(8)), "A cutoff starts on the 11th or 26th"),
   payDate: date.nullish().transform((value) => value ?? null),
+  allowanceDate: date.nullish(),
 });
 
 export const itemBody = z.object({
@@ -68,10 +71,7 @@ export const itemBody = z.object({
   category: z.string().trim().min(1).max(50),
   description: optionalText,
   amount,
-  cashAdvanceId: id.nullish().transform((value) => value ?? null),
 });
-
-export const advanceBody = z.object({ employeeId: id, date, amount, note: optionalText });
 
 export const settingsBody = z.object({
   otMultiplier: z.number().min(1).max(3).multipleOf(0.01),

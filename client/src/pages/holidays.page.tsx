@@ -1,4 +1,5 @@
 import { ActionForm, ErrorMessage, Field, useAction, useLoad } from "../components/ui.component";
+import { DatePicker } from "../components/pickers.component";
 import { api, type Holiday } from "../services/api.service";
 
 export function HolidaysPage() {
@@ -17,7 +18,7 @@ export function HolidaysPage() {
             holidays.reload();
           }}
         >
-          <Field label="Date"><input name="date" type="date" required /></Field>
+          <DatePicker label="Date" name="date" required />
           <Field label="Name"><input name="name" required /></Field>
           <Field label="Type">
             <select

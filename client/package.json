@@ -9,8 +9,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@internationalized/date": "^3.10.0",
     "lucide-react": "^0.468.0",
     "react": "^19.1.0",
+    "react-aria-components": "^1.14.0",
+    "react-day-picker": "^9.11.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.18.8"
   },

@@ -1,9 +1,9 @@
 import { Op, type Transaction } from "sequelize";
 import { Holiday, TimeLog } from "../../config/models/attendance.model.js";
 import { Employee, EmployeeRate } from "../../config/models/employee.model.js";
-import { CashAdvance, PayPeriod, Payslip, PayslipItem, Setting } from "../../config/models/payroll.model.js";
+import { PayPeriod, Payslip, PayslipItem, Setting } from "../../config/models/payroll.model.js";
 import { HttpError } from "../middleware/error.middleware.js";
-import { calculatePay, roundMoney } from "./payroll-calculator.service.js";
+import { calculatePay, roundMoney, splitPay } from "./payroll-calculator.service.js";
 import { withPayrollLock } from "./payroll-lock.service.js";
 
 const amounts = [
@@ -33,8 +33,21 @@ function cutoffEnd(startDate: string) {
   return new Date(end).toISOString().slice(0, 10);
 }
 
-export const createPeriod = (startDate: string, payDate: string | null) =>
-  PayPeriod.create({ startDate, endDate: cutoffEnd(startDate), payDate, finalizedBy: null, finalizedAt: null });
+function fiveDaysAfter(date: string) {
+  const next = new Date(date);
+  next.setUTCDate(next.getUTCDate() + 5);
+  return next.toISOString().slice(0, 10);
+}
+
+export function createPeriod(startDate: string, salary: string | null, allowance?: string | null) {
+  const endDate = cutoffEnd(startDate);
+  const payDate = salary ?? fiveDaysAfter(endDate);
+  const allowanceDate = allowance ?? fiveDaysAfter(payDate);
+  if (payDate < endDate || allowanceDate <= payDate) {
+    throw new HttpError(400, "Salary must be on or after cutoff end and allowances after salary");
+  }
+  return PayPeriod.create({ startDate, endDate, payDate, allowanceDate, finalizedBy: null, finalizedAt: null });
+}
 
 async function findPeriod(id: number, transaction?: Transaction) {
   const period = await PayPeriod.findByPk(id, { transaction });
@@ -73,14 +86,14 @@ async function computeSlips(period: PayPeriod, transaction?: Transaction) {
           .map((rate) => ({ effectiveFrom: rate.effectiveFrom, dailyRate: Number(rate.dailyRate) })),
         logs: ownLogs.map((log) => ({
           workDate: log.workDate,
-          dayFraction: Number(log.dayFraction),
+          dayFraction: log.regularMinutes == null ? Number(log.dayFraction) : log.regularMinutes / (settings.hoursPerDay * 60),
           lateMinutes: log.lateMinutes,
           otMinutes: log.otMinutes,
         })),
         holidays: holidays.map((entry) => ({ date: entry.date, multiplier: Number(entry.multiplier) })),
         items: ownItems.map((item) => ({ type: item.type, amount: Number(item.amount) })),
       });
-      return [{ employeeId: employee.id, employeeNo: employee.employeeNo, name, gcashNumber: employee.gcashNumber, ...pay }];
+      return [{ employeeId: employee.id, employeeNo: employee.employeeNo, name, email: employee.email, ...pay }];
     } catch (error) {
       throw new HttpError(409, `${name}: ${(error as Error).message}`);
     }
@@ -96,13 +109,15 @@ async function storedSlips(payPeriodId: number) {
   return slips.map((slip) => {
     const employee = slip.employee!;
     const data = slip.get({ plain: true });
+    const values = Object.fromEntries(amounts.map((key) => [key, Number(data[key])])) as Record<(typeof amounts)[number], number>;
     return {
       ...data,
-      ...Object.fromEntries(amounts.map((key) => [key, Number(data[key])])) as Record<(typeof amounts)[number], number>,
+      ...values,
+      ...splitPay(values),
       employee: undefined,
       employeeNo: employee.employeeNo,
       name: `${employee.firstName} ${employee.lastName}`,
-      gcashNumber: employee.gcashNumber,
+      email: employee.email,
     };
   });
 }
@@ -116,6 +131,8 @@ export async function getPeriod(id: number) {
     slips,
     items: items.map((item) => ({ ...item.toJSON(), amount: Number(item.amount) })),
     total: roundMoney(slips.reduce((sum, slip) => sum + slip.netPay, 0)),
+    salaryTotal: roundMoney(slips.reduce((sum, slip) => sum + slip.salaryPay, 0)),
+    allowanceTotal: roundMoney(slips.reduce((sum, slip) => sum + slip.allowancePay, 0)),
   };
 }
 
@@ -124,8 +141,8 @@ export function finalizePeriod(id: number, userId: number) {
     const period = await findDraft(id, transaction);
     const slips = await computeSlips(period, transaction);
     if (!slips.length) throw new HttpError(409, "There is nothing to pay in this cutoff");
-    const negative = slips.find((slip) => slip.netPay < 0);
-    if (negative) throw new HttpError(409, `${negative.name} has a negative net pay`);
+    const negative = slips.find((slip) => slip.salaryPay < 0);
+    if (negative) throw new HttpError(409, `${negative.name} has a negative salary payout`);
     await Payslip.bulkCreate(slips.map((slip) => ({ ...slip, payPeriodId: id })), {
       transaction,
       fields: ["payPeriodId", "employeeId", "absences", "lateMinutes", "otMinutes", ...amounts],
@@ -140,33 +157,22 @@ const csvCell = (value: unknown) => {
   return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
 };
 
-export async function exportPeriod(id: number) {
+export async function exportPeriod(id: number, payout?: string) {
   const period = await findPeriod(id);
   if (period.status !== "finalized") throw new HttpError(409, "Finalize the cutoff before exporting it");
-  const rows = (await storedSlips(id)).map((slip) =>
-    [slip.employeeNo, slip.name, slip.gcashNumber, slip.netPay.toFixed(2)].map(csvCell).join(","),
+  if (period.allowanceDate ? payout !== "salary" && payout !== "allowance" : payout !== undefined) {
+    throw new HttpError(400, period.allowanceDate ? "Select salary or allowance" : "This cutoff has a single payment");
+  }
+  const key = payout === "salary" ? "salaryPay" : payout === "allowance" ? "allowancePay" : "netPay";
+  const date = payout === "allowance" ? period.allowanceDate : period.payDate;
+  const rows = (await storedSlips(id)).filter((slip) => !payout || slip[key] > 0).map((slip) =>
+    [slip.employeeNo, slip.name, slip.email, slip[key].toFixed(2)].map(csvCell).join(","),
   );
   return {
-    fileName: `gcash-payout-${period.startDate}.csv`,
-    content: ["Employee No,Name,GCash Number,Net Pay", ...rows].join("\r\n"),
+    fileName: payout ? `${payout}-${date}.csv` : `payout-${period.startDate}.csv`,
+    content: ["Employee No,Name,Email,Net Pay", ...rows].join("\r\n"),
   };
 }
-
-export async function listAdvances() {
-  const [advances, items] = await Promise.all([
-    CashAdvance.findAll({ order: [["date", "DESC"]] }),
-    PayslipItem.findAll({ where: { cashAdvanceId: { [Op.ne]: null as never } } }),
-  ]);
-  return advances.map((advance) => {
-    const repaid = items
-      .filter((item) => item.cashAdvanceId === advance.id)
-      .reduce((sum, item) => sum + Number(item.amount), 0);
-    return { ...advance.toJSON(), amount: Number(advance.amount), balance: roundMoney(Number(advance.amount) - repaid) };
-  });
-}
-
-export const createAdvance = (data: { employeeId: number; date: string; amount: number; note: string | null }) =>
-  CashAdvance.create(data);
 
 interface ItemData {
   employeeId: number;
@@ -174,24 +180,11 @@ interface ItemData {
   category: string;
   description: string | null;
   amount: number;
-  cashAdvanceId: number | null;
 }
 
 export function addItem(payPeriodId: number, data: ItemData) {
   return withPayrollLock(async (transaction) => {
     await findDraft(payPeriodId, transaction);
-    if (data.cashAdvanceId) {
-      const advance = await CashAdvance.findByPk(data.cashAdvanceId, { transaction });
-      if (data.type !== "deduction" || advance?.employeeId !== data.employeeId) {
-        throw new HttpError(400, "A repayment must be a deduction against that employee's cash advance");
-      }
-      const repaid = Number(
-        await PayslipItem.sum("amount", { where: { cashAdvanceId: advance.id }, transaction }),
-      ) || 0;
-      if (data.amount > roundMoney(Number(advance.amount) - repaid)) {
-        throw new HttpError(409, "The repayment is larger than the remaining balance");
-      }
-    }
     return PayslipItem.create({ payPeriodId, ...data }, { transaction });
   });
 }

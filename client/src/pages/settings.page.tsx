@@ -24,7 +24,7 @@ export function SettingsPage() {
               settings.reload();
             }}
           >
-            <Field label="Overtime multiplier (1 = 100%)">
+            <Field label="Overtime multiplier (1.25 = 125%)">
               <input name="otMultiplier" type="number" min="1" max="3" step="0.01" defaultValue={settings.data.otMultiplier} required />
             </Field>
             <Field label="Paid hours per day">

@@ -1,4 +1,4 @@
-name: Initialize Production Admin
+name: Seed Production Admin and Salary Grades
 
 on:
   workflow_dispatch:
@@ -29,7 +29,7 @@ jobs:
 
       - run: npm ci
 
-      - name: Create production administrator
+      - name: Add missing administrator and salary grades
         env:
           PAYROLL_DATABASE_URL: ${{ secrets.PAYROLL_DATABASE_URL }}
           ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }}

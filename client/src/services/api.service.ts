@@ -10,7 +10,7 @@ export interface Employee {
   departmentId: number;
   department: Department;
   hiredDate: string | null;
-  gcashNumber: string | null;
+  email: string | null;
   status: "active" | "inactive";
   lateExempt: boolean;
   currentRate: number | null;
@@ -19,7 +19,8 @@ export interface Employee {
 export interface AttendanceRow {
   employeeId: number;
   name: string;
-  status: "none" | "present" | "half" | "absent";
+  status: "none" | "present" | "half" | "absent" | "custom";
+  regularMinutes: number | null;
   shiftStart: string | null;
   shiftEnd: string | null;
   timeIn: string | null;
@@ -34,6 +35,7 @@ export interface PayPeriod {
   startDate: string;
   endDate: string;
   payDate: string | null;
+  allowanceDate: string | null;
   status: "draft" | "finalized";
 }
 export interface Payslip {
@@ -52,6 +54,8 @@ export interface Payslip {
   allowances: number;
   deductions: number;
   netPay: number;
+  salaryPay: number;
+  allowancePay: number;
 }
 export interface PayItem {
   id: number;
@@ -61,14 +65,13 @@ export interface PayItem {
   description: string | null;
   amount: number;
 }
-export interface PeriodDetail { period: PayPeriod; slips: Payslip[]; items: PayItem[]; total: number }
-export interface CashAdvance {
-  id: number;
-  employeeId: number;
-  date: string;
-  amount: number;
-  balance: number;
-  note: string | null;
+export interface PeriodDetail {
+  period: PayPeriod;
+  slips: Payslip[];
+  items: PayItem[];
+  total: number;
+  salaryTotal: number;
+  allowanceTotal: number;
 }
 export interface Settings { otMultiplier: number; hoursPerDay: number }
 

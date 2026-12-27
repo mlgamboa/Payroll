@@ -60,13 +60,25 @@ test("payroll API", async (t) => {
     const [department] = await ok("GET", "/departments");
     const employee = await ok("POST", "/employees", {
       employeeNo: "T-1", firstName: "=Test", lastName: "Person", departmentId: department.id,
-      gcashNumber: "0900-000-0000", rate: { dailyRate: 620, effectiveFrom: "2026-01-01" },
+      email: " test@example.com ", rate: { dailyRate: 620, effectiveFrom: "2026-01-01" },
     });
+    assert.equal(employee.email, "test@example.com");
+    assert.equal((await call("PUT", `/employees/${employee.id}`, {
+      employeeNo: "T-1", firstName: "=Test", lastName: "Person", departmentId: department.id, email: "invalid",
+    })).status, 400);
     const entry = {
       employeeId: employee.id, status: "present", shiftStart: "09:00", shiftEnd: "18:00",
       timeIn: "09:30", timeOut: "19:00", otMinutes: 60,
     };
-    await ok("PUT", "/attendance", { date: "2026-12-11", entries: [entry] });
+    for (const [timeIn, timeOut, expected] of [
+      ["09:30", "18:30", 30], ["09:30", "17:30", 60], [null, "17:45", 15], ["08:50", "18:05", 0],
+    ]) {
+      await ok("PUT", "/attendance", { date: "2026-12-11", entries: [{ ...entry, timeIn, timeOut }] });
+      assert.equal((await ok("GET", "/attendance?date=2026-12-11"))[0].lateMinutes, expected);
+    }
+    const night = { ...entry, shiftStart: "22:00", shiftEnd: "06:00", timeIn: "22:15", timeOut: "05:30" };
+    await ok("PUT", "/attendance", { date: "2026-12-11", entries: [night] });
+    assert.equal((await ok("GET", "/attendance?date=2026-12-11"))[0].lateMinutes, 45);
     await ok("PUT", "/attendance", { date: "2026-12-11", entries: [entry] });
     assert.equal((await ok("GET", "/attendance?date=2026-12-11"))[0].lateMinutes, 30);
     await ok("POST", "/holidays", { date: "2026-12-11", name: "Test", type: "regular", multiplier: 2 });
@@ -74,35 +86,44 @@ test("payroll API", async (t) => {
     assert.equal((await call("POST", "/pay-periods", { startDate: "2026-12-12" })).status, 400);
     const period = await ok("POST", "/pay-periods", { startDate: "2026-12-26" });
     assert.equal(period.endDate, "2027-01-10");
+    assert.deepEqual([period.payDate, period.allowanceDate], ["2027-01-15", "2027-01-20"]);
+    assert.equal((await call("POST", "/pay-periods", {
+      startDate: "2026-12-11", payDate: "2026-12-30", allowanceDate: "2026-12-30",
+    })).status, 400);
     const current = await ok("POST", "/pay-periods", { startDate: "2026-12-11" });
     const path = `/pay-periods/${current.id}`;
 
-    const advance = await ok("POST", "/cash-advances", { employeeId: employee.id, date: "2026-12-01", amount: 500 });
-    const repayment = {
-      employeeId: employee.id, type: "deduction", category: "Cash advance", amount: 200,
-      cashAdvanceId: advance.id,
-    };
-    assert.equal((await call("POST", `${path}/items`, { ...repayment, amount: 501 })).status, 409);
-    await ok("POST", `${path}/items`, repayment);
-    assert.equal((await ok("GET", "/cash-advances"))[0].balance, 300);
+    const deduction = { employeeId: employee.id, type: "deduction", category: "Store purchase", amount: 200 };
+    await ok("POST", `${path}/items`, deduction);
     assert.equal((await call("GET", `${path}/export`)).status, 409);
 
-    // 620 basic - 38.75 late + 77.50 OT + 620 holiday - 200 advance
-    assert.equal((await ok("GET", path)).total, 1078.75);
+    const custom = { ...entry, status: "custom", otMinutes: 0, regularMinutes: 390 };
+    const attendance = { date: "2026-12-12", entries: [custom] };
+    assert.equal((await call("PUT", "/attendance", { ...attendance, entries: [{ ...custom, regularMinutes: 0 }] })).status, 400);
+    await ok("PUT", "/attendance", attendance);
+    const [saved] = await ok("GET", "/attendance?date=2026-12-12");
+    assert.deepEqual([saved.status, saved.regularMinutes, saved.lateMinutes], ["custom", 390, 0]);
+    await ok("POST", `${path}/items`, { employeeId: employee.id, type: "allowance", category: "Meal", amount: 100 });
+    // Salary: 620 + 503.75 - 38.75 + 620 - 200. Allowance: 100 + 96.88 OT.
+    const draft = await ok("GET", path);
+    assert.deepEqual([draft.salaryTotal, draft.allowanceTotal, draft.total], [1505, 196.88, 1701.88]);
     await ok("POST", `${path}/finalize`);
     await ok("PUT", `/employees/${employee.id}/`, {
       employeeNo: "T-1", firstName: "=Test", lastName: "Person", departmentId: department.id,
-      gcashNumber: "0900-000-0000",
+      email: "updated@example.com",
     });
     await ok("POST", `/employees/${employee.id}/rates`, { dailyRate: 900, effectiveFrom: "2026-01-01" });
 
     const finalized = await ok("GET", path);
     assert.equal(finalized.period.status, "finalized");
-    assert.equal(finalized.total, 1078.75);
+    assert.deepEqual([finalized.salaryTotal, finalized.allowanceTotal, finalized.total], [1505, 196.88, 1701.88]);
+    assert.equal(finalized.slips[0].days, 1.8125);
     assert.equal((await call("PUT", "/attendance", { date: "2026-12-11", entries: [entry] })).status, 409);
-    assert.equal((await call("POST", `${path}/items`, repayment)).status, 409);
+    assert.equal((await call("POST", `${path}/items`, deduction)).status, 409);
     assert.equal((await call("POST", `${path}/finalize`)).status, 409);
-    assert.match(await ok("GET", `${path}/export`), /"'=Test Person","0900-000-0000","1078.75"/);
+    assert.equal((await call("GET", `${path}/export`)).status, 400);
+    assert.match(await ok("GET", `${path}/export?payout=salary`), /"'=Test Person","updated@example\.com","1505\.00"/);
+    assert.match(await ok("GET", `${path}/export?payout=allowance`), /"196\.88"/);
   });
 
   await t.test("signs out and limits repeated failures", async () => {

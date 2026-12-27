@@ -1,11 +1,13 @@
 import { Holiday, Shift, TimeLog } from "../../config/models/attendance.model.js";
 import { Employee } from "../../config/models/employee.model.js";
 import { HttpError } from "../middleware/error.middleware.js";
+import { missedMinutes } from "../shared/attendance-time.js";
 import { assertOpenDate, withPayrollLock } from "./payroll-lock.service.js";
 
 export interface AttendanceEntry {
   employeeId: number;
-  status: "none" | "present" | "half" | "absent";
+  status: "none" | "present" | "half" | "absent" | "custom";
+  regularMinutes?: number | null;
   shiftStart: string;
   shiftEnd: string;
   timeIn: string | null;
@@ -16,14 +18,12 @@ export interface AttendanceEntry {
 }
 
 const fractions = { present: 1, half: 0.5, absent: 0 };
-const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
 function lateFor(entry: AttendanceEntry) {
   if (entry.status === "absent") return 0;
   if (entry.lateMinutes !== undefined) return entry.lateMinutes;
-  // A half day may start mid-shift, so it is never marked late automatically.
-  if (entry.status === "half" || !entry.timeIn) return 0;
-  return Math.max(0, minutes(entry.timeIn) - minutes(entry.shiftStart));
+  if (entry.status !== "present") return 0;
+  return missedMinutes(entry.shiftStart, entry.shiftEnd, entry.timeIn, entry.timeOut);
 }
 
 export async function getDay(date: string) {
@@ -36,11 +36,13 @@ export async function getDay(date: string) {
     const log = logs.find((item) => item.employeeId === employee.id);
     if (!log && employee.status !== "active") return [];
     const shift = shifts.find((item) => item.employeeId === employee.id);
-    const status = !log ? "none" : ({ 1: "present", 0.5: "half", 0: "absent" } as const)[Number(log.dayFraction) as 0 | 0.5 | 1];
+    const status = !log ? "none" : log.regularMinutes != null ? "custom"
+      : ({ 1: "present", 0.5: "half", 0: "absent" } as const)[Number(log.dayFraction) as 0 | 0.5 | 1];
     return [{
       employeeId: employee.id,
       name: `${employee.firstName} ${employee.lastName}`,
       status,
+      regularMinutes: log?.regularMinutes ?? null,
       shiftStart: shift?.startTime.slice(0, 5) ?? null,
       shiftEnd: shift?.endTime.slice(0, 5) ?? null,
       timeIn: log?.timeIn?.slice(0, 5) ?? null,
@@ -68,7 +70,8 @@ export function saveDay(date: string, entries: AttendanceEntry[]) {
         ...where,
         timeIn: absent ? null : entry.timeIn,
         timeOut: absent ? null : entry.timeOut,
-        dayFraction: fractions[entry.status],
+        dayFraction: entry.status === "custom" ? null : fractions[entry.status],
+        regularMinutes: entry.regularMinutes ?? null,
         lateMinutes: lateFor(entry),
         otMinutes: absent ? 0 : entry.otMinutes,
         remarks: entry.remarks,
