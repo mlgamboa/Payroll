@@ -17,3 +17,21 @@ export async function up(query: QueryInterface) {
     `, { transaction });
   });
 }
+
+export async function down(query: QueryInterface) {
+  await query.sequelize.transaction(async (transaction) => {
+    await query.sequelize.query("LOCK TABLE time_logs, payslips, pay_periods IN ACCESS EXCLUSIVE MODE", { transaction });
+    const [rows] = await query.sequelize.query(`
+      SELECT 1 FROM time_logs WHERE regular_minutes IS NOT NULL
+      UNION ALL SELECT 1 FROM payslips WHERE days <> round(days, 1)
+      UNION ALL SELECT 1 FROM pay_periods WHERE allowance_date IS NOT NULL
+      LIMIT 1
+    `, { transaction });
+    if (rows.length) throw new Error("Reconcile minute logs, fractional days and allowance dates before rollback.");
+    await query.sequelize.query(`
+      ALTER TABLE time_logs DROP COLUMN regular_minutes, ALTER COLUMN day_fraction SET NOT NULL;
+      ALTER TABLE payslips ALTER COLUMN days TYPE numeric(5,1);
+      ALTER TABLE pay_periods DROP COLUMN allowance_date;
+    `, { transaction });
+  });
+}

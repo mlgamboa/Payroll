@@ -79,6 +79,18 @@ Next time, start PostgreSQL and run `npm run dev` in each package.
 Run `npm ci` after dependency changes and `npm run db:init` in `server/`
 when new migrations land.
 
+`db:init` only applies pending migrations. Keep existing Umzug names and order
+stable: `SequelizeMeta` uses them to track applied changes. Add new schema
+changes as separate migrations with transactional `up` and `down` functions.
+Initial defaults run once inside `001-initial`, not on every startup.
+
+To undo **only the latest migration**, stop writes, confirm the database and
+back it up. From `server/`, run e.g. `npm run db:rollback -- 004-remove-cash-advances`.
+The name must match the latest applied migration. Rollbacks refuse incompatible
+data. They restore schema, not deleted records or old login tables. `002-payouts`
+keeps current pay dates and overtime settings because their original values
+cannot be inferred. Run `npm run db:init` to reapply pending changes.
+
 ## Deploying to Vercel and Neon
 
 [Terraform](./terraform/main.tf) connects one Vercel project to an existing

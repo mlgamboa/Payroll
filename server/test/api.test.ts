@@ -4,7 +4,7 @@ import test from "node:test";
 import { hash } from "argon2";
 import express from "express";
 import { database } from "../config/database.config.js";
-import { migrate } from "../config/migrate.config.js";
+import { migrate, rollback } from "../config/migrate.config.js";
 import { Role, User } from "../config/models/auth.model.js";
 import { routes } from "../src/routes.js";
 
@@ -15,6 +15,23 @@ test("payroll API", async (t) => {
   await database.drop({ cascade: true });
   await database.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
   await migrate();
+  await t.test("only rolls back the latest migration and protects employee email", async () => {
+    await assert.rejects(rollback("003-employee-email"), /latest applied migration/);
+    await rollback("004-remove-cash-advances");
+    await database.query(`
+      INSERT INTO employees (employee_no, first_name, last_name, department_id, email)
+      SELECT 'rollback-test', 'Test', 'Employee', id, 'test@example.com' FROM departments LIMIT 1
+    `);
+    await assert.rejects(rollback("003-employee-email"), /clear employee emails/);
+    const columns = await database.getQueryInterface().describeTable("employees");
+    assert.ok(columns.email && !columns.gcash_number);
+    await database.query("DELETE FROM employees WHERE employee_no = 'rollback-test'");
+    await rollback("003-employee-email");
+    await rollback("002-payouts");
+    await rollback("001-initial");
+    await migrate();
+    await migrate();
+  });
   const role = await Role.findOne({ where: { name: "admin" }, rejectOnEmpty: true });
   await User.create({
     firstName: "Test", lastName: "Admin", userName: "admin",
