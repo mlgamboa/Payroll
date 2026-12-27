@@ -1,16 +1,5 @@
-import { DataTypes, type ModelAttributeColumnOptions, type QueryInterface, type Transaction } from "sequelize";
-
-const id = { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true };
-const required = (type: ModelAttributeColumnOptions["type"]) => ({ type, allowNull: false });
-const optional = (type: ModelAttributeColumnOptions["type"]) => ({ type, allowNull: true });
-const unique = (type: ModelAttributeColumnOptions["type"]) => ({ ...required(type), unique: true });
-const money = required(DataTypes.DECIMAL(12, 2));
-const ref = (table: string, onDelete: "CASCADE" | "RESTRICT" = "RESTRICT", allowNull = false) => ({
-  type: DataTypes.INTEGER,
-  allowNull,
-  references: { model: table, key: "id" },
-  onDelete,
-});
+import { DataTypes, type QueryInterface, type Transaction } from "sequelize";
+import { seedDefaults } from "../seeders/001-defaults.js";
 
 async function removeEmailLoginTables(queryInterface: QueryInterface, transaction: Transaction) {
   const [columns] = await queryInterface.sequelize.query(
@@ -28,133 +17,211 @@ async function removeEmailLoginTables(queryInterface: QueryInterface, transactio
 export async function up(queryInterface: QueryInterface) {
   await queryInterface.sequelize.transaction(async (transaction) => {
     await removeEmailLoginTables(queryInterface, transaction);
-    const create = (table: string, columns: Parameters<QueryInterface["createTable"]>[1]) =>
-      queryInterface.createTable(table, columns, { transaction });
-    const uniqueIndex = (table: string, fields: string[]) =>
-      queryInterface.addIndex(table, fields, { unique: true, transaction });
 
-    await create("roles", { id, name: unique(DataTypes.STRING(50)) });
-    await create("users", {
-      id,
-      first_name: required(DataTypes.STRING(100)),
-      last_name: required(DataTypes.STRING(100)),
-      user_name: unique(DataTypes.STRING(50)),
-      password_hash: required(DataTypes.TEXT),
-      role_id: ref("roles"),
-      is_active: { ...required(DataTypes.BOOLEAN), defaultValue: true },
-    });
-    await create("sessions", {
+    await queryInterface.createTable("roles", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      name: { type: DataTypes.STRING(50), allowNull: false, unique: true },
+    }, { transaction });
+    await queryInterface.createTable("users", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      first_name: { type: DataTypes.STRING(100), allowNull: false },
+      last_name: { type: DataTypes.STRING(100), allowNull: false },
+      user_name: { type: DataTypes.STRING(50), allowNull: false, unique: true },
+      password_hash: { type: DataTypes.TEXT, allowNull: false },
+      role_id: {
+        type: DataTypes.INTEGER, allowNull: false,
+        references: { model: "roles", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      is_active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+    }, { transaction });
+    await queryInterface.createTable("sessions", {
       token_hash: { type: DataTypes.STRING(64), primaryKey: true },
-      user_id: ref("users", "CASCADE"),
-      expires_at: required(DataTypes.DATE),
-    });
-    await create("departments", { id, name: unique(DataTypes.STRING(100)) });
-    await create("salary_grades", { id, grade: unique(DataTypes.STRING(50)), daily_rate: money });
-    await create("employees", {
-      id,
-      employee_no: unique(DataTypes.STRING(20)),
-      first_name: required(DataTypes.STRING(100)),
-      last_name: required(DataTypes.STRING(100)),
-      department_id: ref("departments"),
-      hired_date: optional(DataTypes.DATEONLY),
-      gcash_number: optional(DataTypes.STRING(20)),
-      status: { ...required(DataTypes.STRING(10)), defaultValue: "active" },
-      late_exempt: { ...required(DataTypes.BOOLEAN), defaultValue: false },
-    });
-    await create("employee_rates", {
-      id,
-      employee_id: ref("employees"),
-      salary_grade_id: ref("salary_grades", "RESTRICT", true),
-      daily_rate: money,
-      effective_from: required(DataTypes.DATEONLY),
-    });
-    await uniqueIndex("employee_rates", ["employee_id", "effective_from"]);
-    await create("shifts", {
-      id,
-      employee_id: ref("employees"),
-      work_date: required(DataTypes.DATEONLY),
-      start_time: required(DataTypes.TIME),
-      end_time: required(DataTypes.TIME),
-    });
-    await uniqueIndex("shifts", ["employee_id", "work_date"]);
-    await create("time_logs", {
-      id,
-      employee_id: ref("employees"),
-      work_date: required(DataTypes.DATEONLY),
-      time_in: optional(DataTypes.TIME),
-      time_out: optional(DataTypes.TIME),
-      day_fraction: required(DataTypes.DECIMAL(2, 1)),
-      late_minutes: required(DataTypes.INTEGER),
-      ot_minutes: required(DataTypes.INTEGER),
-      remarks: optional(DataTypes.STRING),
-    });
-    await uniqueIndex("time_logs", ["employee_id", "work_date"]);
-    await create("holidays", {
-      id,
-      date: unique(DataTypes.DATEONLY),
-      name: required(DataTypes.STRING(100)),
-      type: required(DataTypes.STRING(10)),
-      multiplier: required(DataTypes.DECIMAL(4, 2)),
-    });
-    await create("pay_periods", {
-      id,
-      start_date: unique(DataTypes.DATEONLY),
-      end_date: required(DataTypes.DATEONLY),
-      pay_date: optional(DataTypes.DATEONLY),
-      status: { ...required(DataTypes.STRING(10)), defaultValue: "draft" },
-      finalized_by: ref("users", "RESTRICT", true),
-      finalized_at: optional(DataTypes.DATE),
-    });
-    await create("payslips", {
-      id,
-      pay_period_id: ref("pay_periods"),
-      employee_id: ref("employees"),
-      daily_rate: money,
-      days: required(DataTypes.DECIMAL(5, 1)),
-      absences: required(DataTypes.INTEGER),
-      late_minutes: required(DataTypes.INTEGER),
-      ot_minutes: required(DataTypes.INTEGER),
-      basic_pay: money,
-      late_deduction: money,
-      ot_pay: money,
-      holiday_pay: money,
-      allowances: money,
-      deductions: money,
-      net_pay: money,
-    });
-    await uniqueIndex("payslips", ["pay_period_id", "employee_id"]);
-    await create("cash_advances", {
-      id,
-      employee_id: ref("employees"),
-      date: required(DataTypes.DATEONLY),
-      amount: money,
-      note: optional(DataTypes.STRING),
-    });
-    await create("payslip_items", {
-      id,
-      pay_period_id: ref("pay_periods"),
-      employee_id: ref("employees"),
-      type: required(DataTypes.STRING(10)),
-      category: required(DataTypes.STRING(50)),
-      description: optional(DataTypes.STRING),
-      amount: money,
-      cash_advance_id: ref("cash_advances", "RESTRICT", true),
-    });
-    await create("settings", {
+      user_id: {
+        type: DataTypes.INTEGER, allowNull: false,
+        references: { model: "users", key: "id" },
+        onDelete: "CASCADE",
+      },
+      expires_at: { type: DataTypes.DATE, allowNull: false },
+    }, { transaction });
+    await queryInterface.createTable("departments", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      name: { type: DataTypes.STRING(100), allowNull: false, unique: true },
+    }, { transaction });
+    await queryInterface.createTable("salary_grades", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      grade: { type: DataTypes.STRING(50), allowNull: false, unique: true },
+      daily_rate: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+    }, { transaction });
+    await queryInterface.createTable("employees", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      employee_no: { type: DataTypes.STRING(20), allowNull: false, unique: true },
+      first_name: { type: DataTypes.STRING(100), allowNull: false },
+      last_name: { type: DataTypes.STRING(100), allowNull: false },
+      department_id: {
+        type: DataTypes.INTEGER, allowNull: false,
+        references: { model: "departments", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      hired_date: { type: DataTypes.DATEONLY, allowNull: true },
+      gcash_number: { type: DataTypes.STRING(20), allowNull: true },
+      status: { type: DataTypes.STRING(10), allowNull: false, defaultValue: "active" },
+      late_exempt: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    }, { transaction });
+    await queryInterface.createTable("employee_rates", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      employee_id: {
+        type: DataTypes.INTEGER, allowNull: false,
+        references: { model: "employees", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      salary_grade_id: {
+        type: DataTypes.INTEGER, allowNull: true,
+        references: { model: "salary_grades", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      daily_rate: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+      effective_from: { type: DataTypes.DATEONLY, allowNull: false },
+    }, { transaction });
+    await queryInterface.addIndex("employee_rates", ["employee_id", "effective_from"], { unique: true, transaction });
+    await queryInterface.createTable("shifts", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      employee_id: {
+        type: DataTypes.INTEGER, allowNull: false,
+        references: { model: "employees", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      work_date: { type: DataTypes.DATEONLY, allowNull: false },
+      start_time: { type: DataTypes.TIME, allowNull: false },
+      end_time: { type: DataTypes.TIME, allowNull: false },
+    }, { transaction });
+    await queryInterface.addIndex("shifts", ["employee_id", "work_date"], { unique: true, transaction });
+    await queryInterface.createTable("time_logs", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      employee_id: {
+        type: DataTypes.INTEGER, allowNull: false,
+        references: { model: "employees", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      work_date: { type: DataTypes.DATEONLY, allowNull: false },
+      time_in: { type: DataTypes.TIME, allowNull: true },
+      time_out: { type: DataTypes.TIME, allowNull: true },
+      day_fraction: { type: DataTypes.DECIMAL(2, 1), allowNull: false },
+      late_minutes: { type: DataTypes.INTEGER, allowNull: false },
+      ot_minutes: { type: DataTypes.INTEGER, allowNull: false },
+      remarks: { type: DataTypes.STRING, allowNull: true },
+    }, { transaction });
+    await queryInterface.addIndex("time_logs", ["employee_id", "work_date"], { unique: true, transaction });
+    await queryInterface.createTable("holidays", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      date: { type: DataTypes.DATEONLY, allowNull: false, unique: true },
+      name: { type: DataTypes.STRING(100), allowNull: false },
+      type: { type: DataTypes.STRING(10), allowNull: false },
+      multiplier: { type: DataTypes.DECIMAL(4, 2), allowNull: false },
+    }, { transaction });
+    await queryInterface.createTable("pay_periods", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      start_date: { type: DataTypes.DATEONLY, allowNull: false, unique: true },
+      end_date: { type: DataTypes.DATEONLY, allowNull: false },
+      pay_date: { type: DataTypes.DATEONLY, allowNull: true },
+      status: { type: DataTypes.STRING(10), allowNull: false, defaultValue: "draft" },
+      finalized_by: {
+        type: DataTypes.INTEGER, allowNull: true,
+        references: { model: "users", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      finalized_at: { type: DataTypes.DATE, allowNull: true },
+    }, { transaction });
+    await queryInterface.createTable("payslips", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      pay_period_id: {
+        type: DataTypes.INTEGER, allowNull: false,
+        references: { model: "pay_periods", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      employee_id: {
+        type: DataTypes.INTEGER, allowNull: false,
+        references: { model: "employees", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      daily_rate: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+      days: { type: DataTypes.DECIMAL(5, 1), allowNull: false },
+      absences: { type: DataTypes.INTEGER, allowNull: false },
+      late_minutes: { type: DataTypes.INTEGER, allowNull: false },
+      ot_minutes: { type: DataTypes.INTEGER, allowNull: false },
+      basic_pay: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+      late_deduction: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+      ot_pay: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+      holiday_pay: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+      allowances: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+      deductions: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+      net_pay: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+    }, { transaction });
+    await queryInterface.addIndex("payslips", ["pay_period_id", "employee_id"], { unique: true, transaction });
+    await queryInterface.createTable("cash_advances", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      employee_id: {
+        type: DataTypes.INTEGER, allowNull: false,
+        references: { model: "employees", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      date: { type: DataTypes.DATEONLY, allowNull: false },
+      amount: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+      note: { type: DataTypes.STRING, allowNull: true },
+    }, { transaction });
+    await queryInterface.createTable("payslip_items", {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      pay_period_id: {
+        type: DataTypes.INTEGER, allowNull: false,
+        references: { model: "pay_periods", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      employee_id: {
+        type: DataTypes.INTEGER, allowNull: false,
+        references: { model: "employees", key: "id" },
+        onDelete: "RESTRICT",
+      },
+      type: { type: DataTypes.STRING(10), allowNull: false },
+      category: { type: DataTypes.STRING(50), allowNull: false },
+      description: { type: DataTypes.STRING, allowNull: true },
+      amount: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+      cash_advance_id: {
+        type: DataTypes.INTEGER, allowNull: true,
+        references: { model: "cash_advances", key: "id" },
+        onDelete: "RESTRICT",
+      },
+    }, { transaction });
+    await queryInterface.createTable("settings", {
       key: { type: DataTypes.STRING(50), primaryKey: true },
-      value: required(DataTypes.DECIMAL(8, 2)),
-    });
+      value: { type: DataTypes.DECIMAL(8, 2), allowNull: false },
+    }, { transaction });
 
-    await queryInterface.bulkInsert("roles", [{ name: "admin" }, { name: "staff" }], { transaction });
-    await queryInterface.bulkInsert(
-      "departments",
-      [{ name: "Cake" }, { name: "Kitchen" }, { name: "Cafe" }],
-      { transaction },
-    );
-    await queryInterface.bulkInsert(
-      "settings",
-      [{ key: "ot_multiplier", value: 1 }, { key: "hours_per_day", value: 8 }],
-      { transaction },
-    );
+    await seedDefaults(queryInterface, transaction);
+  });
+}
+
+export async function down(queryInterface: QueryInterface) {
+  await queryInterface.sequelize.transaction(async (transaction) => {
+    const tables = [
+      "settings", "payslip_items", "cash_advances", "payslips", "pay_periods", "holidays",
+      "time_logs", "shifts", "employee_rates", "employees", "salary_grades", "departments",
+      "sessions", "users", "roles",
+    ];
+    await queryInterface.sequelize.query(`LOCK TABLE ${tables.join(", ")} IN ACCESS EXCLUSIVE MODE`, { transaction });
+    const [rows] = await queryInterface.sequelize.query(`
+      SELECT 1 FROM roles WHERE name NOT IN ('admin', 'staff')
+      UNION ALL SELECT 1 FROM departments WHERE name NOT IN ('Cake', 'Kitchen', 'Cafe')
+      UNION ALL SELECT 1 FROM settings
+        WHERE (key, value) NOT IN (('ot_multiplier', 1), ('ot_multiplier', 1.25), ('hours_per_day', 8))
+      LIMIT 1
+    `, { transaction });
+    if (rows.length) throw new Error("Cannot remove customized defaults.");
+    for (const table of tables) {
+      if (!["settings", "roles", "departments"].includes(table)) {
+        const [data] = await queryInterface.sequelize.query(`SELECT 1 FROM "${table}" LIMIT 1`, { transaction });
+        if (data.length) throw new Error(`Cannot drop nonempty table: ${table}`);
+      }
+      await queryInterface.dropTable(table, { transaction });
+    }
   });
 }
