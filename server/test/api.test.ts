@@ -17,6 +17,9 @@ test("payroll API", async (t) => {
   await migrate();
   await t.test("only rolls back the latest migration and protects employee email", async () => {
     await assert.rejects(rollback("003-employee-email"), /latest applied migration/);
+    for (const name of ["008-rate-precision", "007-premium-exempt", "006-paid-leave", "005-holiday-overtime"]) {
+      await rollback(name);
+    }
     await rollback("004-remove-cash-advances");
     await database.query(`
       INSERT INTO employees (employee_no, first_name, last_name, department_id, email)
@@ -121,9 +124,15 @@ test("payroll API", async (t) => {
     const [saved] = await ok("GET", "/attendance?date=2026-12-12");
     assert.deepEqual([saved.status, saved.regularMinutes, saved.lateMinutes], ["custom", 390, 0]);
     await ok("POST", `${path}/items`, { employeeId: employee.id, type: "allowance", category: "Meal", amount: 100 });
-    // Salary: 620 + 503.75 - 38.75 + 620 - 200. Allowance: 100 + 96.88 OT.
+    const leave = { ...entry, status: "leave", timeIn: "10:00", otMinutes: 60 };
+    await ok("PUT", "/attendance", { date: "2026-12-13", entries: [leave] });
+    const [onLeave] = await ok("GET", "/attendance?date=2026-12-13");
+    assert.deepEqual([onLeave.status, onLeave.timeIn, onLeave.lateMinutes, onLeave.otMinutes], ["leave", null, 0, 0]);
+    // Salary: 620 + 503.75 + 620 leave - 38.75 + (620 - 38.75) worked holiday premium - 200.
+    // Allowance: 100 + 77.50 × 2 × 1.3 holiday OT.
     const draft = await ok("GET", path);
-    assert.deepEqual([draft.salaryTotal, draft.allowanceTotal, draft.total], [1505, 196.88, 1701.88]);
+    assert.deepEqual([draft.salaryTotal, draft.allowanceTotal, draft.total], [2086.25, 301.5, 2387.75]);
+    assert.deepEqual([draft.slips[0].leaveDays, draft.slips[0].leavePay], [1, 620]);
     await ok("POST", `${path}/finalize`);
     await ok("PUT", `/employees/${employee.id}/`, {
       employeeNo: "T-1", firstName: "=Test", lastName: "Person", departmentId: department.id,
@@ -133,14 +142,21 @@ test("payroll API", async (t) => {
 
     const finalized = await ok("GET", path);
     assert.equal(finalized.period.status, "finalized");
-    assert.deepEqual([finalized.salaryTotal, finalized.allowanceTotal, finalized.total], [1505, 196.88, 1701.88]);
+    assert.deepEqual([finalized.salaryTotal, finalized.allowanceTotal, finalized.total], [2086.25, 301.5, 2387.75]);
+    assert.deepEqual([finalized.slips[0].leaveDays, finalized.slips[0].leavePay], [1, 620]);
     assert.equal(finalized.slips[0].days, 1.8125);
     assert.equal((await call("PUT", "/attendance", { date: "2026-12-11", entries: [entry] })).status, 409);
     assert.equal((await call("POST", `${path}/items`, deduction)).status, 409);
     assert.equal((await call("POST", `${path}/finalize`)).status, 409);
     assert.equal((await call("GET", `${path}/export`)).status, 400);
-    assert.match(await ok("GET", `${path}/export?payout=salary`), /"'=Test Person","updated@example\.com","1505\.00"/);
-    assert.match(await ok("GET", `${path}/export?payout=allowance`), /"196\.88"/);
+    assert.match(await ok("GET", `${path}/export?payout=salary`), /"'=Test Person","updated@example\.com","2086\.25"/);
+    assert.match(await ok("GET", `${path}/export?payout=allowance`), /"301\.50"/);
+  });
+
+  await t.test("saves the holiday overtime multiplier", async () => {
+    assert.equal((await ok("GET", "/settings")).holidayOtMultiplier, 1.3);
+    await ok("PUT", "/settings", { otMultiplier: 1.25, holidayOtMultiplier: 1.4, hoursPerDay: 8 });
+    assert.equal((await ok("GET", "/settings")).holidayOtMultiplier, 1.4);
   });
 
   await t.test("signs out and limits repeated failures", async () => {

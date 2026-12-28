@@ -33,6 +33,7 @@ export class Employee extends Model<InferAttributes<Employee, EmployeeOmit>, Inf
   declare email: string | null;
   declare status: CreationOptional<"active" | "inactive">;
   declare lateExempt: CreationOptional<boolean>;
+  declare premiumExempt: CreationOptional<boolean>;
   declare department?: NonAttribute<Department>;
   declare rates?: NonAttribute<EmployeeRate[]>;
 }
@@ -47,6 +48,7 @@ Employee.init(
     email: DataTypes.STRING(254),
     status: { type: DataTypes.STRING, defaultValue: "active" },
     lateExempt: { type: DataTypes.BOOLEAN, defaultValue: false },
+    premiumExempt: { type: DataTypes.BOOLEAN, defaultValue: false },
   },
   { sequelize: database, tableName: "employees" },
 );
@@ -63,7 +65,7 @@ EmployeeRate.init(
     id,
     employeeId: DataTypes.INTEGER,
     salaryGradeId: DataTypes.INTEGER,
-    dailyRate: DataTypes.DECIMAL(12, 2),
+    dailyRate: DataTypes.DECIMAL(12, 4),
     effectiveFrom: DataTypes.DATEONLY,
   },
   { sequelize: database, tableName: "employee_rates" },

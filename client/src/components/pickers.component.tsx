@@ -19,6 +19,8 @@ interface DatePickerProps {
 
 export function DatePicker({ label, name, required, defaultValue = "", value, onChange, disabled }: DatePickerProps) {
   const [local, setLocal] = useState(defaultValue);
+  // A controlled date is only committed on blur, Enter or a calendar pick, so typing "11262026" is not applied digit by digit.
+  const [draft, setDraft] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const date = value ?? local;
@@ -26,14 +28,18 @@ export function DatePicker({ label, name, required, defaultValue = "", value, on
   const selected = date ? new Date(`${date}T12:00:00`) : undefined;
 
   function choose(next: string) {
+    setDraft(null);
     if (value === undefined) setLocal(next);
     else if (next && next !== value) onChange?.(next);
   }
 
+  const commit = () => { if (draft !== null) choose(draft); };
+
   return (
     <div className="field">
-      <DateField className="field" name={name} isRequired={required} isDisabled={disabled} value={date ? parseDate(date) : null}
-        onChange={(next) => choose(next?.toString() ?? "")}>
+      <DateField className="field" name={name} isRequired={required} isDisabled={disabled} value={(draft ?? date) ? parseDate(draft ?? date) : null}
+        onChange={(next) => (value === undefined ? choose : setDraft)(next?.toString() ?? "")}
+        onBlur={commit} onKeyDown={(event) => { if (event.key === "Enter") commit(); }}>
         <Label>{label}</Label>
         <div className="picker-input">
           <DateInput>{(segment) => <DateSegment segment={segment} />}</DateInput>
@@ -54,7 +60,7 @@ export function DatePicker({ label, name, required, defaultValue = "", value, on
           </div>
           <Suspense fallback={<p role="status">Loading calendar…</p>}>
             <DayPicker mode="single" required selected={selected} defaultMonth={selected ?? new Date(`${today}T12:00:00`)}
-              today={new Date(`${today}T12:00:00`)} captionLayout="dropdown"
+              today={new Date(`${today}T12:00:00`)} captionLayout="dropdown" navLayout="around"
               endMonth={new Date(Number(today.slice(0, 4)) + 100, 11)}
               onSelect={(day) => {
                 dialog.current?.close();

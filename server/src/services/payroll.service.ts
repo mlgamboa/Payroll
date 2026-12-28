@@ -7,18 +7,23 @@ import { calculatePay, roundMoney, splitPay } from "./payroll-calculator.service
 import { withPayrollLock } from "./payroll-lock.service.js";
 
 const amounts = [
-  "dailyRate", "days", "basicPay", "lateDeduction", "otPay", "holidayPay", "allowances", "deductions", "netPay",
+  "dailyRate", "days", "leaveDays", "basicPay", "leavePay", "lateDeduction", "otPay", "holidayPay", "allowances", "deductions", "netPay",
 ] as const;
 
 export async function getSettings(transaction?: Transaction) {
   const rows = await Setting.findAll({ transaction });
   const value = (key: string) => Number(rows.find((row) => row.key === key)?.value);
-  return { otMultiplier: value("ot_multiplier"), hoursPerDay: value("hours_per_day") };
+  return {
+    otMultiplier: value("ot_multiplier"),
+    holidayOtMultiplier: value("holiday_ot_multiplier"),
+    hoursPerDay: value("hours_per_day"),
+  };
 }
 
-export function saveSettings(data: { otMultiplier: number; hoursPerDay: number }) {
+export function saveSettings(data: { otMultiplier: number; holidayOtMultiplier: number; hoursPerDay: number }) {
   return withPayrollLock(async (transaction) => {
     await Setting.update({ value: data.otMultiplier }, { where: { key: "ot_multiplier" }, transaction });
+    await Setting.update({ value: data.holidayOtMultiplier }, { where: { key: "holiday_ot_multiplier" }, transaction });
     await Setting.update({ value: data.hoursPerDay }, { where: { key: "hours_per_day" }, transaction });
     return data;
   });
@@ -81,6 +86,7 @@ async function computeSlips(period: PayPeriod, transaction?: Transaction) {
         ...settings,
         periodEnd: period.endDate,
         lateExempt: employee.lateExempt,
+        premiumExempt: employee.premiumExempt,
         rates: rates
           .filter((rate) => rate.employeeId === employee.id)
           .map((rate) => ({ effectiveFrom: rate.effectiveFrom, dailyRate: Number(rate.dailyRate) })),
@@ -89,6 +95,7 @@ async function computeSlips(period: PayPeriod, transaction?: Transaction) {
           dayFraction: log.regularMinutes == null ? Number(log.dayFraction) : log.regularMinutes / (settings.hoursPerDay * 60),
           lateMinutes: log.lateMinutes,
           otMinutes: log.otMinutes,
+          paidLeave: log.leaveType === "paid",
         })),
         holidays: holidays.map((entry) => ({ date: entry.date, multiplier: Number(entry.multiplier) })),
         items: ownItems.map((item) => ({ type: item.type, amount: Number(item.amount) })),

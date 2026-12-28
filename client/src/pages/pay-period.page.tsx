@@ -11,13 +11,14 @@ function PayslipCard({ slip, detail, payment }: { slip: Payslip; detail: PeriodD
   const date = allowance ? detail.period.allowanceDate : detail.period.payDate;
   const items = detail.items.filter((item) => item.employeeId === slip.employeeId &&
     (payment === "combined" || item.type === (allowance ? "allowance" : "deduction")));
-  const lines: [string, number][] = [];
-  if (!allowance) lines.push(
-    [`Basic pay (${slip.days} days)`, slip.basicPay],
-    [`Late (${slip.lateMinutes} min)`, -slip.lateDeduction],
-    ["Holiday premium", slip.holidayPay],
-  );
-  if (payment !== "salary") lines.push([`Overtime (${slip.otMinutes / 60} hr)`, slip.otPay]);
+  const lines: [string, number | string][] = [];
+  if (!allowance) {
+    lines.push([`Basic pay (${slip.days} days)`, slip.basicPay]);
+    if (slip.leaveDays) lines.push([`Paid leave (${slip.leaveDays} days)`, slip.leavePay]);
+    if (slip.lateMinutes) lines.push([`Late (${slip.lateMinutes} min)`, slip.lateDeduction ? -slip.lateDeduction : "exempt"]);
+    if (slip.holidayPay) lines.push(["Holiday premium", slip.holidayPay]);
+  }
+  if (payment !== "salary" && slip.otPay) lines.push([`Overtime (${slip.otMinutes / 60} hr)`, slip.otPay]);
   for (const item of items) {
     lines.push([
       item.description ? `${item.category}: ${item.description}` : item.category,
@@ -31,7 +32,9 @@ function PayslipCard({ slip, detail, payment }: { slip: Payslip; detail: PeriodD
       <p>{detail.period.startDate} to {detail.period.endDate} · Daily rate {peso(slip.dailyRate)} · Absences {slip.absences}</p>
       <table>
         <tbody>
-          {lines.map(([label, amount], index) => <tr key={index}><td>{label}</td><td>{peso(amount)}</td></tr>)}
+          {lines.map(([label, amount], index) => (
+            <tr key={index}><td>{label}</td><td>{typeof amount === "string" ? amount : peso(amount)}</td></tr>
+          ))}
           <tr><th>{allowance ? "Net allowance" : "Net pay"}</th><th>{peso(amount)}</th></tr>
         </tbody>
       </table>
@@ -45,6 +48,7 @@ export function PayPeriodPage() {
   const employees = useLoad<Employee[]>("/employees");
   const action = useAction();
   const [employeeId, setEmployeeId] = useState("");
+  const [type, setType] = useState<"allowance" | "deduction">("deduction");
   const [showAllowance, setShowAllowance] = useState(false);
   const data = detail.data;
 
@@ -101,24 +105,24 @@ export function PayPeriodPage() {
           <table>
             <thead>
               <tr>
-                <th>Employee</th><th>Days</th><th>Basic</th><th>Late</th><th>OT</th>
+                <th>Employee</th><th>Days</th><th>Basic</th><th>Leave</th><th>Late</th><th>OT</th>
                 <th>Holiday</th><th>Allowances</th><th>Deductions</th>
-                {split && <><th>Net salary</th><th>Allowance + OT</th></>}<th>Net pay</th>
+                {split && <><th>Net salary</th><th>Allowance + OT</th></>}<th>Total pay</th>
               </tr>
             </thead>
             <tbody>
               {data.slips.map((slip) => (
                 <tr key={slip.employeeId}>
-                  <td>{slip.name}</td><td>{slip.days}</td><td>{peso(slip.basicPay)}</td>
+                  <td>{slip.name}</td><td>{slip.days}</td><td>{peso(slip.basicPay)}</td><td>{peso(slip.leavePay)}</td>
                   <td>{peso(slip.lateDeduction)}</td><td>{peso(slip.otPay)}</td><td>{peso(slip.holidayPay)}</td>
                   <td>{peso(slip.allowances)}</td><td>{peso(slip.deductions)}</td>
                   {split && <><td>{peso(slip.salaryPay)}</td><td>{peso(slip.allowancePay)}</td></>}
                   <td><strong>{peso(slip.netPay)}</strong></td>
                 </tr>
               ))}
-              {!data.slips.length && <tr><td colSpan={split ? 11 : 9}>Record attendance within these dates to see payslips.</td></tr>}
+              {!data.slips.length && <tr><td colSpan={split ? 12 : 10}>Record attendance within these dates to see payslips.</td></tr>}
             </tbody>
-            <tfoot><tr><th colSpan={8}>Total payroll</th>
+            <tfoot><tr><th colSpan={9}>Total payroll</th>
               {split && <><th>{peso(data.salaryTotal)}</th><th>{peso(data.allowanceTotal)}</th></>}
               <th>{peso(data.total)}</th></tr></tfoot>
           </table>
@@ -134,9 +138,13 @@ export function PayPeriodPage() {
                 await api(`/pay-periods/${id}/items`, "POST", {
                   ...values,
                   employeeId: chosen,
+                  type,
                   amount: Number(values.amount),
                 });
-                form.reset();
+                // Clear only the entry fields; Employee and Type stay for the next item.
+                for (const name of ["category", "description", "amount"]) {
+                  (form.elements.namedItem(name) as HTMLInputElement).value = "";
+                }
                 reload();
               }}
             >
@@ -146,7 +154,7 @@ export function PayPeriodPage() {
                 </select>
               </Field>
               <Field label="Type">
-                <select name="type" defaultValue="deduction">
+                <select value={type} onChange={(event) => setType(event.target.value as typeof type)}>
                   <option value="deduction">Deduction</option>
                   <option value="allowance">Allowance</option>
                 </select>
@@ -174,7 +182,8 @@ export function PayPeriodPage() {
                       <button
                         type="button"
                         className="secondary"
-                        onClick={() => action.run(async () => { await api(`/pay-items/${item.id}`, "DELETE"); reload(); })}
+                        onClick={() => window.confirm(`Remove ${item.category} of ${peso(item.amount)} for ${nameOf(item.employeeId)}?`)
+                          && action.run(async () => { await api(`/pay-items/${item.id}`, "DELETE"); reload(); })}
                       >
                         Remove
                       </button>

@@ -13,13 +13,14 @@ export interface Employee {
   email: string | null;
   status: "active" | "inactive";
   lateExempt: boolean;
+  premiumExempt: boolean;
   currentRate: number | null;
   rates: Rate[];
 }
 export interface AttendanceRow {
   employeeId: number;
   name: string;
-  status: "none" | "present" | "half" | "absent" | "custom";
+  status: "none" | "present" | "half" | "absent" | "custom" | "leave";
   regularMinutes: number | null;
   shiftStart: string | null;
   shiftEnd: string | null;
@@ -44,10 +45,12 @@ export interface Payslip {
   name: string;
   dailyRate: number;
   days: number;
+  leaveDays: number;
   absences: number;
   lateMinutes: number;
   otMinutes: number;
   basicPay: number;
+  leavePay: number;
   lateDeduction: number;
   otPay: number;
   holidayPay: number;
@@ -73,7 +76,7 @@ export interface PeriodDetail {
   salaryTotal: number;
   allowanceTotal: number;
 }
-export interface Settings { otMultiplier: number; hoursPerDay: number }
+export interface Settings { otMultiplier: number; holidayOtMultiplier: number; hoursPerDay: number }
 
 export const unauthorizedEvent = "payroll:unauthorized";
 
