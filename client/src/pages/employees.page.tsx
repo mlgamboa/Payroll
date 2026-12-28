@@ -19,7 +19,14 @@ function RateFields({ grades }: { grades: SalaryGrade[] }) {
           {grades.map((grade) => <option key={grade.id} value={grade.id}>{grade.grade}</option>)}
         </select>
       </Field>
-      <Field label="Daily rate"><input name="dailyRate" type="number" min="0.01" step="0.01" required /></Field>
+      <Field label="Monthly rate (optional, fills daily rate ÷ 26)">
+        <input type="number" min="0.01" step="0.01" onChange={(event) => {
+          const monthly = Number(event.target.value);
+          const daily = event.target.form!.elements.namedItem("dailyRate") as HTMLInputElement;
+          if (monthly > 0) daily.value = (monthly / 26).toFixed(4);
+        }} />
+      </Field>
+      <Field label="Daily rate"><input name="dailyRate" type="number" min="0.0001" step="0.0001" required /></Field>
       <DatePicker label="Effective from" name="effectiveFrom" defaultValue={todayDate()} required />
     </>
   );
@@ -54,6 +61,7 @@ export function EmployeesPage() {
       email: values.email,
       status: values.status,
       lateExempt: values.lateExempt === "on",
+      premiumExempt: values.premiumExempt === "on",
     };
     if (selected) {
       await api(`/employees/${selected.id}`, "PUT", data);
@@ -125,6 +133,9 @@ export function EmployeesPage() {
             </Field>
             <label className="check">
               <input name="lateExempt" type="checkbox" defaultChecked={selected?.lateExempt} /> No late deductions
+            </label>
+            <label className="check">
+              <input name="premiumExempt" type="checkbox" defaultChecked={selected?.premiumExempt} /> No holiday premium or overtime (managers, consultants)
             </label>
             {!selected && <RateFields grades={grades.data} />}
           </ActionForm>

@@ -6,7 +6,7 @@ import { assertOpenDate, withPayrollLock } from "./payroll-lock.service.js";
 
 export interface AttendanceEntry {
   employeeId: number;
-  status: "none" | "present" | "half" | "absent" | "custom";
+  status: "none" | "present" | "half" | "absent" | "custom" | "leave";
   regularMinutes?: number | null;
   shiftStart: string;
   shiftEnd: string;
@@ -17,10 +17,10 @@ export interface AttendanceEntry {
   remarks: string | null;
 }
 
-const fractions = { present: 1, half: 0.5, absent: 0 };
+const fractions = { present: 1, half: 0.5, absent: 0, leave: 1 };
 
 function lateFor(entry: AttendanceEntry) {
-  if (entry.status === "absent") return 0;
+  if (entry.status === "absent" || entry.status === "leave") return 0;
   if (entry.lateMinutes !== undefined) return entry.lateMinutes;
   if (entry.status !== "present") return 0;
   return missedMinutes(entry.shiftStart, entry.shiftEnd, entry.timeIn, entry.timeOut);
@@ -36,7 +36,7 @@ export async function getDay(date: string) {
     const log = logs.find((item) => item.employeeId === employee.id);
     if (!log && employee.status !== "active") return [];
     const shift = shifts.find((item) => item.employeeId === employee.id);
-    const status = !log ? "none" : log.regularMinutes != null ? "custom"
+    const status = !log ? "none" : log.leaveType ? "leave" : log.regularMinutes != null ? "custom"
       : ({ 1: "present", 0.5: "half", 0: "absent" } as const)[Number(log.dayFraction) as 0 | 0.5 | 1];
     return [{
       employeeId: employee.id,
@@ -65,7 +65,8 @@ export function saveDay(date: string, entries: AttendanceEntry[]) {
         continue;
       }
       const shift = { ...where, startTime: entry.shiftStart, endTime: entry.shiftEnd };
-      const absent = entry.status === "absent";
+      // Paid leave is a full paid day with no punches, lateness or overtime.
+      const absent = entry.status === "absent" || entry.status === "leave";
       const log = {
         ...where,
         timeIn: absent ? null : entry.timeIn,
@@ -74,6 +75,7 @@ export function saveDay(date: string, entries: AttendanceEntry[]) {
         regularMinutes: entry.regularMinutes ?? null,
         lateMinutes: lateFor(entry),
         otMinutes: absent ? 0 : entry.otMinutes,
+        leaveType: entry.status === "leave" ? "paid" as const : null,
         remarks: entry.remarks,
       };
       const oldShift = await Shift.findOne({ where, transaction });

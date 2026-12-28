@@ -85,7 +85,7 @@ changes as separate migrations with transactional `up` and `down` functions.
 Initial defaults run once inside `001-initial`, not on every startup.
 
 To undo **only the latest migration**, stop writes, confirm the database and
-back it up. From `server/`, run e.g. `npm run db:rollback -- 004-remove-cash-advances`.
+back it up. From `server/`, run e.g. `npm run db:rollback -- 008-rate-precision`.
 The name must match the latest applied migration. Rollbacks refuse incompatible
 data. They restore schema, not deleted records or old login tables. `002-payouts`
 keeps current pay dates and overtime settings because their original values
@@ -185,8 +185,9 @@ not a shared limit across instances.
 3. Record attendance per date. For Present, late minutes combine arrival after
    shift start and departure before shift end. A missing punch adds nothing;
    extra time never offsets missed minutes. Enter minutes to override or clear
-   to recalculate. Half and custom days use manual late minutes. Search narrows the
-   view only. Save attendance saves the whole day, including hidden rows.
+   to recalculate. Half and custom days use manual late minutes. Paid leave pays
+   one day at the daily rate. Search narrows the view only. Save attendance saves
+   the whole day, including hidden rows. Dates in a finalized cutoff are read-only.
 4. Create a pay period (11th–25th or 26th–10th). Enter each employee's
    allowance totals and deductions for those work dates. Payroll calculates
    overtime from recorded OT hours; do not add it again as an allowance.
@@ -200,13 +201,22 @@ not a shared limit across instances.
 - Basic pay = days worked (half day = 0.5) × daily rate. Custom days use
   regular minutes divided by configured minutes per day. Exclude overtime
   and enter lateness manually for custom days only if not already deducted.
+- Paid leave = leave days × daily rate, with no late, overtime or holiday premium
 - Late deduction = daily rate ÷ paid hours × late minutes ÷ 60, unless the
   employee is exempt
-- Overtime = daily rate ÷ paid hours × overtime hours × overtime multiplier
-- Holiday premium = days worked × daily rate × (holiday multiplier − 1)
-- Salary = basic − late + holiday − deductions
+- Overtime = daily rate ÷ paid hours × overtime hours × overtime multiplier.
+  On a holiday the multiplier is holiday multiplier × holiday overtime premium
+  (1.3 × 1.3 = 1.69 special, 2 × 1.3 = 2.60 regular).
+- Holiday premium = (days worked × daily rate − late amount) × (holiday
+  multiplier − 1), so it covers hours actually worked, even for late-exempt staff
+- Employees marked "No holiday premium or overtime" get neither.
+- Salary = basic + leave − late + holiday − deductions
 - Allowance payout = allowances + overtime
 - Net pay = salary + allowance payout
+
+Lines are rounded to centavos for display; salary and allowance payouts are
+rounded once from unrounded amounts, so lines may differ from a payout by ₱0.01.
+Daily rates keep four decimals; enter a monthly rate to fill monthly ÷ 26.
 
 Absences are not deducted again. Migration 002 changes the old overtime
 multiplier of 1 to 1.25 (125%) and preserves other values. Confirm the

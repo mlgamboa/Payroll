@@ -19,13 +19,17 @@ export function SettingsPage() {
             onSubmit={async (values) => {
               await api("/settings", "PUT", {
                 otMultiplier: Number(values.otMultiplier),
+                holidayOtMultiplier: Number(values.holidayOtMultiplier),
                 hoursPerDay: Number(values.hoursPerDay),
               });
               settings.reload();
             }}
           >
-            <Field label="Overtime multiplier (1.25 = 125%)">
+            <Field label="Ordinary overtime multiplier (1.25 = 125%)">
               <input name="otMultiplier" type="number" min="1" max="3" step="0.01" defaultValue={settings.data.otMultiplier} required />
+            </Field>
+            <Field label="Holiday overtime premium (× holiday rate, 1.30 gives 1.69 special and 2.60 regular)">
+              <input name="holidayOtMultiplier" type="number" min="1" max="3" step="0.01" defaultValue={settings.data.holidayOtMultiplier} required />
             </Field>
             <Field label="Paid hours per day">
               <input name="hoursPerDay" type="number" min="1" max="24" step="0.01" defaultValue={settings.data.hoursPerDay} required />

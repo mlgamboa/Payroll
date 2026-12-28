@@ -41,10 +41,12 @@ export class Payslip extends Model<
   declare employeeId: number;
   declare dailyRate: number | string;
   declare days: number | string;
+  declare leaveDays: CreationOptional<number | string>;
   declare absences: number;
   declare lateMinutes: number;
   declare otMinutes: number;
   declare basicPay: number | string;
+  declare leavePay: CreationOptional<number | string>;
   declare lateDeduction: number | string;
   declare otPay: number | string;
   declare holidayPay: number | string;
@@ -58,12 +60,14 @@ Payslip.init(
     id,
     payPeriodId: DataTypes.INTEGER,
     employeeId: DataTypes.INTEGER,
-    dailyRate: money,
+    dailyRate: DataTypes.DECIMAL(12, 4),
     days: DataTypes.DECIMAL(10, 6),
+    leaveDays: { type: DataTypes.DECIMAL(10, 6), defaultValue: 0 },
     absences: DataTypes.INTEGER,
     lateMinutes: DataTypes.INTEGER,
     otMinutes: DataTypes.INTEGER,
     basicPay: money,
+    leavePay: { type: money, defaultValue: 0 },
     lateDeduction: money,
     otPay: money,
     holidayPay: money,

@@ -21,10 +21,11 @@ export const employeeBody = z.object({
     .pipe(z.email().max(254).nullable()).nullish(),
   status: z.enum(["active", "inactive"]).default("active"),
   lateExempt: z.boolean().default(false),
+  premiumExempt: z.boolean().default(false),
 });
 
 export const rateBody = z.object({
-  dailyRate: amount,
+  dailyRate: z.number().positive().max(10_000_000).multipleOf(0.0001),
   effectiveFrom: date,
   salaryGradeId: id.nullish().transform((value) => value ?? null),
 });
@@ -38,7 +39,7 @@ export const attendanceBody = z.object({
   entries: z.array(
     z.object({
       employeeId: id,
-      status: z.enum(["none", "present", "half", "absent", "custom"]),
+      status: z.enum(["none", "present", "half", "absent", "custom", "leave"]),
       regularMinutes: z.number().int().min(1).max(1440).nullish(),
       shiftStart: time,
       shiftEnd: time,
@@ -75,5 +76,6 @@ export const itemBody = z.object({
 
 export const settingsBody = z.object({
   otMultiplier: z.number().min(1).max(3).multipleOf(0.01),
+  holidayOtMultiplier: z.number().min(1).max(3).multipleOf(0.01),
   hoursPerDay: z.number().min(1).max(24).multipleOf(0.01),
 });

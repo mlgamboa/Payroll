@@ -1,17 +1,45 @@
 import { useEffect, useState } from "react";
 import { ErrorMessage, SearchBox, todayDate, useAction, useLoad } from "../components/ui.component";
 import { DatePicker, TimePicker } from "../components/pickers.component";
-import { api, type AttendanceRow } from "../services/api.service";
+import { api, type AttendanceRow, type PayPeriod } from "../services/api.service";
 import { missedMinutes } from "../../../server/src/shared/attendance-time";
 
+type Shift = { start: string; end: string };
+type DayStatus = { dirty: boolean; busy: boolean };
+
+// The date picker, default shift and search live outside the keyed Day so they keep focus and values across dates.
 export function AttendancePage() {
   const [date, setDate] = useState(todayDate);
-  return <Day key={date} date={date} setDate={setDate} />;
+  const [shift, setShift] = useState<Shift>({ start: "09:00", end: "18:00" });
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<DayStatus>({ dirty: false, busy: false });
+  const periods = useLoad<PayPeriod[]>("/pay-periods");
+  const locked = !!periods.data?.some((period) =>
+    period.status === "finalized" && period.startDate <= date && date <= period.endDate);
+
+  return (
+    <>
+      <h1>Attendance</h1>
+      <section className="card toolbar">
+        <DatePicker label="Date" value={date} disabled={status.busy} onChange={(next) => {
+          if (!status.dirty || window.confirm("Discard unsaved attendance changes?")) setDate(next);
+        }} />
+        <TimePicker showLabel label="Default shift start" disabled={status.busy || locked} value={shift.start} onChange={(start) => setShift({ ...shift, start })} />
+        <TimePicker showLabel label="Default shift end" disabled={status.busy || locked} value={shift.end} onChange={(end) => setShift({ ...shift, end })} />
+      </section>
+      <Day key={date} date={date} shift={shift} query={query} setQuery={setQuery} locked={locked} onStatus={setStatus} />
+    </>
+  );
 }
 
-function Day({ date, setDate }: { date: string; setDate: (value: string) => void }) {
-  const [query, setQuery] = useState("");
-  const [shift, setShift] = useState({ start: "09:00", end: "18:00" });
+function Day({ date, shift, query, setQuery, locked, onStatus }: {
+  date: string;
+  shift: Shift;
+  query: string;
+  setQuery: (value: string) => void;
+  locked: boolean;
+  onStatus: (status: DayStatus) => void;
+}) {
   const [rows, setRows] = useState<AttendanceRow[]>([]);
   const [saved, setSaved] = useState(false);
   const { data, error, reload } = useLoad<AttendanceRow[]>(`/attendance?date=${date}`);
@@ -20,6 +48,7 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
   const dirty = rows !== data && !!rows.length && !saved;
 
   useEffect(() => setRows(data ?? []), [data]);
+  useEffect(() => onStatus({ dirty, busy: action.busy }), [dirty, action.busy, onStatus]);
 
   function change(employeeId: number, changes: Partial<AttendanceRow>) {
     setSaved(false);
@@ -46,18 +75,17 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
 
   return (
     <>
-      <h1>Attendance</h1>
-      <fieldset disabled={action.busy}>
-      <section className="card toolbar">
-        <DatePicker label="Date" value={date} disabled={action.busy} onChange={(next) => {
-          if (!dirty || window.confirm("Discard unsaved attendance changes?")) setDate(next);
-        }} />
-        <TimePicker showLabel label="Default shift start" disabled={action.busy} value={shift.start} onChange={(start) => setShift({ ...shift, start })} />
-        <TimePicker showLabel label="Default shift end" disabled={action.busy} value={shift.end} onChange={(end) => setShift({ ...shift, end })} />
+      {locked && <p className="notice" role="status">This date belongs to a finalized pay period. Attendance is read-only.</p>}
+      <p className="hint">For Present, late minutes include late arrival plus early departure. Enter a number to override, or clear it for automatic calculation. For Custom, enter regular hours and minutes excluding overtime, before any late deduction. Paid leave pays one day at the daily rate.</p>
+      <div className="toolbar">
+        <SearchBox label="Find employee" value={query} onChange={setQuery} />
+        <span>{rows.filter((row) => row.status !== "none").length} of {rows.length} recorded</span>
+        {query.trim() && <button className="secondary" onClick={() => setQuery("")}>Show all</button>}
         <button
           type="button"
           className="secondary"
-          disabled={!!query.trim() || !rows.some((row) => row.status === "none")}
+          disabled={action.busy || locked || !!query.trim() || !rows.some((row) => row.status === "none")}
+          title={query.trim() ? "Clear the search first, so employees hidden by it are not marked by mistake" : undefined}
           onClick={() => {
             setSaved(false);
             setRows(rows.map((row) => (row.status === "none" ? { ...row, status: "present" } : row)));
@@ -65,13 +93,9 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
         >
           Mark unrecorded as present
         </button>
-      </section>
-      <p className="hint">For Present, late minutes include late arrival plus early departure. Enter a number to override, or clear it for automatic calculation. For Custom, enter regular hours and minutes excluding overtime, before any late deduction.</p>
-      <div className="toolbar">
-        <SearchBox label="Find employee" value={query} onChange={setQuery} />
-        <span>{rows.filter((row) => row.status !== "none").length} of {rows.length} recorded</span>
-        {query.trim() && <button className="secondary" onClick={() => setQuery("")}>Show all</button>}
+        {query.trim() && <span>Clear the search to mark everyone.</span>}
       </div>
+      <fieldset disabled={action.busy || locked}>
       <ErrorMessage>{error || action.error}</ErrorMessage>
       <section className="card table-wrap attendance">
         <table>
@@ -84,7 +108,7 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
           <tbody>
             {visible.map((row) => {
               const update = (changes: Partial<AttendanceRow>) => change(row.employeeId, changes);
-              const off = row.status === "none" || row.status === "absent";
+              const off = row.status === "none" || row.status === "absent" || row.status === "leave";
               const automatic = row.status === "present" && (row.shiftStart || shift.start) && (row.shiftEnd || shift.end)
                 ? missedMinutes(row.shiftStart || shift.start, row.shiftEnd || shift.end, row.timeIn, row.timeOut)
                 : null;
@@ -109,6 +133,7 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
                       <option value="present">Present</option>
                       <option value="half">Half day</option>
                       <option value="custom">Custom</option>
+                      <option value="leave">Paid leave</option>
                       <option value="absent">Absent</option>
                     </select>
                     {row.status === "custom" && (
@@ -167,7 +192,7 @@ function Day({ date, setDate }: { date: string; setDate: (value: string) => void
       </section>
       </fieldset>
       <div className="save-bar">
-      <button type="button" disabled={action.busy || !rows.length} onClick={save}>{action.busy ? "Saving…" : "Save attendance"}</button>
+      <button type="button" disabled={action.busy || locked || !rows.length} onClick={save}>{action.busy ? "Saving…" : "Save attendance"}</button>
       {dirty && <span>Unsaved changes</span>}
       {saved && <span className="success" role="status"> Saved</span>}
       </div>

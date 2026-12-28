@@ -28,6 +28,7 @@ export class TimeLog extends Model<InferAttributes<TimeLog>, InferCreationAttrib
   declare regularMinutes: number | null;
   declare lateMinutes: number;
   declare otMinutes: number;
+  declare leaveType: "paid" | null;
   declare remarks: string | null;
 }
 TimeLog.init(
@@ -41,6 +42,7 @@ TimeLog.init(
     regularMinutes: DataTypes.INTEGER,
     lateMinutes: DataTypes.INTEGER,
     otMinutes: DataTypes.INTEGER,
+    leaveType: DataTypes.STRING(20),
     remarks: DataTypes.STRING,
   },
   { sequelize: database, tableName: "time_logs" },
